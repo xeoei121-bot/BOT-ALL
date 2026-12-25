@@ -20,14 +20,21 @@ const prism = require('prism-media');
 // ⚙️ إعدادات التسجيل (عدّلها)
 // =========================
 const CONFIG = {
-  LOG_CHANNEL_ID: '1495466678136606942',   // آيدي روم اللوج
-  STAFF_ROLE_ID: '1495462892026200104', // آيدي رتبة الإدارة
+  COMMAND_CHANNEL_ID: '1495466678136606942',               // آيدي الروم اللي تكتب فيه الأوامر (اتركه فاضي '' للسماح بأي روم)
+  LOG_CHANNEL_ID: '1495466678136606942',  // آيدي روم اللوج
+  STAFF_ROLE_ID: '1495462892026200104',   // آيدي رتبة الإدارة
   TEMP_DIR: path.join(__dirname, 'recordings_tmp')
 };
 
+async function resolveGuildMember(interaction) {
+  if (interaction.member?.roles?.cache) return interaction.member;
+  if (!interaction.guild) return null;
+  return interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+}
+
 function hasStaffPermission(member) {
   if (!member) return false;
-  if (member.permissions?.has(PermissionsBitField.Flags.Administrator)) return true;
+  if (member.permissions?.has?.(PermissionsBitField.Flags.Administrator)) return true;
   if (CONFIG.STAFF_ROLE_ID && member.roles?.cache?.has(CONFIG.STAFF_ROLE_ID)) return true;
   return false;
 }
@@ -104,7 +111,17 @@ function buildPanelRows(state) {
   return [row1, row2];
 }
 
+function closeSessionStreams(session) {
+  if (!session?.streams) return;
+  for (const [, entry] of session.streams) {
+    entry.writeStream?.end?.();
+  }
+}
+
 function initRecordPanelSystem(client) {
+  if (client.__recPanelInitialized) return;
+  client.__recPanelInitialized = true;
+
   fs.ensureDirSync(CONFIG.TEMP_DIR);
 
   const state = {
@@ -151,26 +168,33 @@ function initRecordPanelSystem(client) {
   client.on('messageCreate', async (message) => {
     if (message.author.bot || !message.guild) return;
     const cmd = message.content.trim().toLowerCase();
-    if (cmd === '!recpanel' || cmd === '!record') {
-      if (!hasStaffPermission(message.member)) {
-        return message.reply({ content: '❌ هذا الأمر للإدارة فقط.' }).catch(() => {});
-      }
+    if (cmd !== '!recpanel' && cmd !== '!record') return;
 
-      const memberVoiceId = message.member?.voice?.channelId || null;
-      if (!state.isConnected && memberVoiceId) {
-        state.targetVoiceChannelId = memberVoiceId;
-      }
-
-      await message.channel.send({
-        embeds: [buildPanelEmbed(state)],
-        components: buildPanelRows(state)
-      });
+    if (CONFIG.COMMAND_CHANNEL_ID && message.channel.id !== CONFIG.COMMAND_CHANNEL_ID) {
+      return;
     }
+
+    const member = message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
+    if (!hasStaffPermission(member)) {
+      return message.reply({ content: '❌ هذا الأمر للإدارة فقط.' }).catch(() => {});
+    }
+
+    const memberVoiceId = member?.voice?.channelId || null;
+    if (!state.isConnected && memberVoiceId) {
+      state.targetVoiceChannelId = memberVoiceId;
+    }
+
+    await message.channel.send({
+      embeds: [buildPanelEmbed(state)],
+      components: buildPanelRows(state)
+    }).catch((err) => console.error('[recordPanelSystem] send error:', err));
   });
 
   client.on('interactionCreate', async (interaction) => {
     if (!interaction.isButton() || !interaction.customId.startsWith('rec_')) return;
-    if (!hasStaffPermission(interaction.member)) {
+
+    const member = await resolveGuildMember(interaction);
+    if (!hasStaffPermission(member)) {
       return interaction.reply({ content: '❌ ليس لديك صلاحية.', ephemeral: true });
     }
 
@@ -179,7 +203,7 @@ function initRecordPanelSystem(client) {
 
     try {
       if (interaction.customId === 'rec_join') {
-        const memberVoiceChannel = interaction.member?.voice?.channel;
+        const memberVoiceChannel = member?.voice?.channel;
         const voiceChannelId = memberVoiceChannel?.id || state.targetVoiceChannelId;
 
         if (!voiceChannelId) {
@@ -236,9 +260,7 @@ function initRecordPanelSystem(client) {
         state.isRecording = false;
         if (state.currentSession) {
           state.currentSession.endedAt = new Date().toISOString();
-          for (const [, entry] of state.currentSession.streams) {
-            entry.writeStream.end();
-          }
+          closeSessionStreams(state.currentSession);
         }
         await interaction.update({ embeds: [buildPanelEmbed(state)], components: buildPanelRows(state) });
         return;
@@ -256,6 +278,8 @@ function initRecordPanelSystem(client) {
         }
 
         const session = state.currentSession;
+        closeSessionStreams(session);
+
         const files = [];
         const oggPaths = [];
 
@@ -316,6 +340,7 @@ function initRecordPanelSystem(client) {
 
       if (interaction.customId === 'rec_delete') {
         if (state.currentSession) {
+          closeSessionStreams(state.currentSession);
           await fs.remove(state.currentSession.dir).catch(() => {});
           state.currentSession = null;
         }
