@@ -3,8 +3,8 @@ const path = require("path");
 const { EmbedBuilder } = require("discord.js");
 
 const STATS_ROLE_ID = "1490133596709584976";
-const CHANNEL_ID = "1359414548184043570"; // روم النتائج
-const ANNOUNCE_CHANNEL = "1487129504857067530"; // روم التتويج
+const CHANNEL_ID = "1495466678136606942"; // روم النتائج
+const ANNOUNCE_CHANNEL = "1495466678136606942"; // روم التتويج
 const LOG_CHANNEL_ID = "1569806154098409512"; // لوق فرز النتائج
 
 const WINS_FILE = path.join(__dirname, "wins.json");
@@ -137,241 +137,253 @@ function initWinsSystem(client) {
   client.on("messageCreate", async (msg) => {
     if (msg.author.bot || !msg.guild) return;
 
-    const content = msg.content.trim();
-    const hasStatsRole = msg.member?.roles?.cache?.has(STATS_ROLE_ID);
+    try {
+      const content = msg.content.trim();
+      const hasStatsRole = msg.member?.roles?.cache?.has(STATS_ROLE_ID);
+      const canStats = hasStatsRole || msg.member?.permissions?.has("Administrator");
 
-    // 🔥 تصفير كامل
-    if (content === "!res") {
-      if (!msg.member.permissions.has("Administrator") && !hasStatsRole) {
-        return msg.reply("❌ هذا الأمر للإدارة فقط");
-      }
-
-      wins = {};
-      totalWins = {};
-      divisionCount = 0;
-      leaderboardMessageId = null;
-      saveAllFiles();
-
-      await sendResultsLog(client, {
-        title: "♻️ لوج تصفير كامل للنتائج",
-        color: 0xed4245,
-        fields: [
-          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
-          { name: "الروم", value: `<#${msg.channel.id}>`, inline: true }
-        ]
-      });
-
-      return msg.reply("♻️ تم تصفير جميع الإحصائيات");
-    }
-
-    // 👇 باقي الأوامر فقط بروم النتائج
-    if (msg.channel.id !== CHANNEL_ID) return;
-
-    // 📊 لوحة الشرف
-    if (content === "!board" || content === "!top") {
-      if (!hasStatsRole) return;
-      leaderboardMessageId = null;
-      await updateLeaderboard(msg.channel);
-      return msg.reply("📊 تم عرض لوحة الشرف");
-    }
-
-    // 📈 إحصائيات الأسبوع
-    if (content === "!all") {
-      if (!hasStatsRole) return;
-      const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
-      if (!sorted.length) return msg.reply("❌ لا يوجد بيانات");
-
-      const text = sorted.map((p, i) => `${i + 1}- <@${p[0]}> : ${p[1]} فوز`).join("\n");
-
-      return msg.channel.send({
-        embeds: [
-          new EmbedBuilder()
-            .setColor("#5865f2")
-            .setTitle("📊 إحصائيات الأسبوع")
-            .setDescription(text.slice(0, 4000))
-        ]
-      });
-    }
-
-    // 🏆 إحصائيات دائمة
-    if (content === "!total") {
-      if (!hasStatsRole) return;
-      const sorted = Object.entries(totalWins).sort((a, b) => b[1] - a[1]);
-      if (!sorted.length) return msg.reply("❌ لا يوجد بيانات");
-
-      const text = sorted.map((p, i) => `${i + 1}- <@${p[0]}> : ${p[1]} فوز`).join("\n");
-
-      return msg.channel.send({
-        embeds: [
-          new EmbedBuilder()
-            .setColor("#00ff99")
-            .setTitle("🏆 الإحصائيات الكاملة")
-            .setDescription(text.slice(0, 4000))
-        ]
-      });
-    }
-
-    // ➕ إضافة فوز
-    if (content.startsWith("!addwin")) {
-      if (!hasStatsRole) return;
-      const user = msg.mentions.users.first();
-      const amount = parseInt(content.split(/\s+/)[2], 10) || 1;
-
-      if (!user) return msg.channel.send("حدد شخص");
-
-      wins[user.id] = (wins[user.id] || 0) + amount;
-      totalWins[user.id] = (totalWins[user.id] || 0) + amount;
-      saveAllFiles();
-
-      await sendResultsLog(client, {
-        title: "➕ لوق إضافة فوز يدوي",
-        color: 0x57f287,
-        fields: [
-          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
-          { name: "العضو", value: `<@${user.id}>`, inline: true },
-          { name: "العدد المضاف", value: `+${amount}`, inline: true },
-          { name: "رصيد الأسبوع", value: `${wins[user.id]}`, inline: true },
-          { name: "الرصيد الكلي", value: `${totalWins[user.id]}`, inline: true }
-        ]
-      });
-
-      return msg.channel.send(`✅ تم إضافة ${amount} فوز لـ ${user}`);
-    }
-
-    // ➖ إزالة فوز
-    if (content.startsWith("!removewin")) {
-      if (!hasStatsRole) return;
-      const user = msg.mentions.users.first();
-      const amount = parseInt(content.split(/\s+/)[2], 10) || 1;
-
-      if (!user) return msg.channel.send("حدد شخص");
-      if (!wins[user.id]) return msg.channel.send("ما عنده فوز");
-
-      wins[user.id] -= amount;
-      if (wins[user.id] <= 0) delete wins[user.id];
-      saveAllFiles();
-
-      await sendResultsLog(client, {
-        title: "➖ لوق حذف فوز يدوي",
-        color: 0xfee75c,
-        fields: [
-          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
-          { name: "العضو", value: `<@${user.id}>`, inline: true },
-          { name: "العدد المحذوف", value: `-${amount}`, inline: true },
-          { name: "رصيد الأسبوع المتبقي", value: `${wins[user.id] || 0}`, inline: true }
-        ]
-      });
-
-      return msg.channel.send(`❌ تم إزالة ${amount} فوز من ${user}`);
-    }
-
-    // 🎯 done
-    if (content.startsWith("!done")) {
-      if (!hasStatsRole) return;
-
-      const number = parseInt(content.split(/\s+/)[1], 10);
-
-      if (!Number.isNaN(number)) divisionCount = number;
-      else divisionCount++;
-
-      saveAllFiles();
-
-      await msg.channel.send(`📊 تم تسجيل تقسيمة (${divisionCount}/10)`);
-      await msg.delete().catch(() => null);
-
-      await sendResultsLog(client, {
-        title: "📊 لوج تسجيل تقسيمة",
-        color: 0x5865f2,
-        fields: [
-          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
-          { name: "التقسيمة", value: `${divisionCount}/10`, inline: true }
-        ]
-      });
-
-      if (divisionCount >= 10) {
-        const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
-        if (!sorted.length) return;
-
-        const topId = sorted[0][0];
-        const topWins = sorted[0][1];
-
-        // 🏆 كارد فخم
-        await msg.channel.send({
-          embeds: [
-            new EmbedBuilder()
-              .setColor("#347235")
-              .setTitle("🏆 TITANIUM")
-              .setDescription(
-                `🔥 بعد منافسة نارية، ينجح 👑 <@${topId}> في خطف اللقب!\n\n🔥 عدد الفوز: ${topWins}\n━━━━━━━━━━━━━━`
-              )
-              .setFooter({ text: "TITANIUM CAPTAIN" })
-              .setTimestamp()
-          ]
-        });
-
-        // إعلان
-        const randomMsg = winnerMessages[Math.floor(Math.random() * winnerMessages.length)];
-        const finalMsg = randomMsg.replace("{user}", `<@${topId}>`);
-
-        const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL).catch(() => null);
-        if (announceChannel && announceChannel.isTextBased()) {
-          await announceChannel.send({
-            content: finalMsg,
-            allowedMentions: { parse: ["everyone", "users"] }
-          });
+      // 🔥 تصفير كامل
+      if (content === "!res") {
+        if (!canStats) {
+          return msg.reply("❌ هذا الأمر للإدارة فقط");
         }
 
-        await sendResultsLog(client, {
-          title: "🏆 لوق التتويج وتصفير الجولة",
-          color: 0xffd700,
-          fields: [
-            { name: "المتوج", value: `<@${topId}>`, inline: true },
-            { name: "عدد الفوز", value: `${topWins}`, inline: true },
-            { name: "الحالة", value: "اكتملت 10/10 وتم تصفير الأسبوع والعداد", inline: false }
-          ]
-        });
-
         wins = {};
+        totalWins = {};
         divisionCount = 0;
         leaderboardMessageId = null;
         saveAllFiles();
+
+        await sendResultsLog(client, {
+          title: "♻️ لوج تصفير كامل للنتائج",
+          color: 0xed4245,
+          fields: [
+            { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+            { name: "الروم", value: `<#${msg.channel.id}>`, inline: true }
+          ]
+        });
+
+        return msg.reply("♻️ تم تصفير جميع الإحصائيات");
       }
 
-      return;
+      // 👇 باقي الأوامر فقط بروم النتائج
+      if (msg.channel.id !== CHANNEL_ID) return;
+
+      // 📊 لوحة الشرف
+      if (content === "!board" || content === "!top") {
+        if (!canStats) return;
+        leaderboardMessageId = null;
+        await updateLeaderboard(msg.channel);
+        return msg.reply("📊 تم عرض لوحة الشرف");
+      }
+
+      // 📈 إحصائيات الأسبوع
+      if (content === "!all") {
+        if (!canStats) return;
+        const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
+        if (!sorted.length) return msg.reply("❌ لا يوجد بيانات");
+
+        const text = sorted.map((p, i) => `${i + 1}- <@${p[0]}> : ${p[1]} فوز`).join("\n");
+
+        return msg.channel.send({
+          embeds: [
+            new EmbedBuilder()
+              .setColor("#5865f2")
+              .setTitle("📊 إحصائيات الأسبوع")
+              .setDescription(text.slice(0, 4000))
+          ]
+        });
+      }
+
+      // 🏆 إحصائيات دائمة
+      if (content === "!total") {
+        if (!canStats) return;
+        const sorted = Object.entries(totalWins).sort((a, b) => b[1] - a[1]);
+        if (!sorted.length) return msg.reply("❌ لا يوجد بيانات");
+
+        const text = sorted.map((p, i) => `${i + 1}- <@${p[0]}> : ${p[1]} فوز`).join("\n");
+
+        return msg.channel.send({
+          embeds: [
+            new EmbedBuilder()
+              .setColor("#00ff99")
+              .setTitle("🏆 الإحصائيات الكاملة")
+              .setDescription(text.slice(0, 4000))
+          ]
+        });
+      }
+
+      // ➕ إضافة فوز
+      if (content.startsWith("!addwin")) {
+        if (!canStats) return;
+        const user = msg.mentions.users.first();
+        const amount = parseInt(content.split(/\s+/)[2], 10) || 1;
+
+        if (!user) return msg.channel.send("حدد شخص");
+
+        wins[user.id] = (wins[user.id] || 0) + amount;
+        totalWins[user.id] = (totalWins[user.id] || 0) + amount;
+        saveAllFiles();
+
+        await sendResultsLog(client, {
+          title: "➕ لوج إضافة فوز يدوي",
+          color: 0x57f287,
+          fields: [
+            { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+            { name: "العضو", value: `<@${user.id}>`, inline: true },
+            { name: "العدد المضاف", value: `+${amount}`, inline: true },
+            { name: "رصيد الأسبوع", value: `${wins[user.id]}`, inline: true },
+            { name: "الرصيد الكلي", value: `${totalWins[user.id]}`, inline: true }
+          ]
+        });
+
+        return msg.channel.send(`✅ تم إضافة ${amount} فوز لـ ${user}`);
+      }
+
+      // ➖ إزالة فوز
+      if (content.startsWith("!removewin")) {
+        if (!canStats) return;
+        const user = msg.mentions.users.first();
+        const amount = parseInt(content.split(/\s+/)[2], 10) || 1;
+
+        if (!user) return msg.channel.send("حدد شخص");
+        if (!wins[user.id]) return msg.channel.send("ما عنده فوز");
+
+        wins[user.id] -= amount;
+        if (wins[user.id] <= 0) delete wins[user.id];
+        saveAllFiles();
+
+        await sendResultsLog(client, {
+          title: "➖ لوج حذف فوز يدوي",
+          color: 0xfee75c,
+          fields: [
+            { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+            { name: "العضو", value: `<@${user.id}>`, inline: true },
+            { name: "العدد المحذوف", value: `-${amount}`, inline: true },
+            { name: "رصيد الأسبوع المتبقي", value: `${wins[user.id] || 0}`, inline: true }
+          ]
+        });
+
+        return msg.channel.send(`❌ تم إزالة ${amount} فوز من ${user}`);
+      }
+
+      // 🎯 done
+      if (content.toLowerCase().startsWith("!done")) {
+        if (!canStats) {
+          return msg.reply("❌ هذا الأمر لرتبة الإحصاء فقط.");
+        }
+
+        const number = parseInt(content.split(/\s+/)[1], 10);
+
+        if (!Number.isNaN(number)) divisionCount = Math.max(0, Math.min(number, 10));
+        else divisionCount = Math.min(divisionCount + 1, 10);
+
+        saveAllFiles();
+
+        await msg.channel.send(`📊 تم تسجيل تقسيمة (${divisionCount}/10)`);
+        await msg.delete().catch(() => null);
+
+        await sendResultsLog(client, {
+          title: "📊 لوج تسجيل تقسيمة",
+          color: 0x5865f2,
+          fields: [
+            { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+            { name: "الروم", value: `<#${msg.channel.id}>`, inline: true },
+            { name: "التقسيمة", value: `${divisionCount}/10`, inline: true }
+          ]
+        });
+
+        if (divisionCount >= 10) {
+          const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
+          if (!sorted.length) {
+            divisionCount = 0;
+            saveAllFiles();
+            return msg.channel.send("⚠️ اكتملت 10/10 تقسيمات ولكن لا توجد انتصارات مسجلة للتتويج.");
+          }
+
+          const topId = sorted[0][0];
+          const topWins = sorted[0][1];
+
+          // 🏆 كارد فخم
+          await msg.channel.send({
+            embeds: [
+              new EmbedBuilder()
+                .setColor("#347235")
+                .setTitle("🏆 TITANIUM")
+                .setDescription(
+                  `🔥 بعد منافسة نارية، ينجح 👑 <@${topId}> في خطف اللقب!\n\n🔥 عدد الفوز: ${topWins}\n━━━━━━━━━━━━━━`
+                )
+                .setFooter({ text: "TITANIUM CAPTAIN" })
+                .setTimestamp()
+            ]
+          });
+
+          // إعلان
+          const randomMsg = winnerMessages[Math.floor(Math.random() * winnerMessages.length)];
+          const finalMsg = randomMsg.replace("{user}", `<@${topId}>`);
+
+          const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL).catch(() => null);
+          if (announceChannel && announceChannel.isTextBased()) {
+            await announceChannel.send({
+              content: finalMsg,
+              allowedMentions: { parse: ["everyone", "users"] }
+            });
+          }
+
+          await sendResultsLog(client, {
+            title: "🏆 لوج التتويج وتصفير الجولة",
+            color: 0xffd700,
+            fields: [
+              { name: "المتوج", value: `<@${topId}>`, inline: true },
+              { name: "عدد الفوز", value: `${topWins}`, inline: true },
+              { name: "الحالة", value: "اكتملت 10/10 وتم تصفير الأسبوع والعداد", inline: false }
+            ]
+          });
+
+          wins = {};
+          divisionCount = 0;
+          leaderboardMessageId = null;
+          saveAllFiles();
+        }
+
+        return;
+      }
+
+      // 🔥 تسجيل الفوز
+      let winnerId = null;
+      const mentions = [...content.matchAll(/<@!?(\d+)>/g)];
+      const hasWinnerKeyword = /(?:الفائز|الفايز)/i.test(content);
+
+      if (hasWinnerKeyword && mentions.length > 0) {
+        winnerId = mentions[mentions.length - 1][1];
+      }
+
+      if (!winnerId) return;
+
+      const winnerMember = await msg.guild.members.fetch(winnerId).catch(() => null);
+      const winner = winnerMember?.user || msg.mentions.users.get(winnerId);
+      if (!winner) return;
+
+      wins[winner.id] = (wins[winner.id] || 0) + 1;
+      totalWins[winner.id] = (totalWins[winner.id] || 0) + 1;
+      saveAllFiles();
+
+      await msg.reply(`🏆 ${winner} فاز!`);
+      await updateLeaderboard(msg.channel);
+
+      await sendResultsLog(client, {
+        title: "🏅 لوج تسجيل فوز تلقائي",
+        color: 0x2ecc71,
+        fields: [
+          { name: "الفائز", value: `<@${winner.id}>`, inline: true },
+          { name: "رصيد الأسبوع", value: `${wins[winner.id]}`, inline: true },
+          { name: "الرصيد الكلي", value: `${totalWins[winner.id]}`, inline: true },
+          { name: "الرسالة", value: `[رابط الرسالة](${msg.url})`, inline: false }
+        ]
+      });
+    } catch (err) {
+      console.error("[winsSystem] messageCreate error:", err.message);
     }
-
-    // 🔥 تسجيل الفوز
-    let winnerId = null;
-    const mentions = [...content.matchAll(/<@!?(\d+)>/g)];
-    const hasWinnerKeyword = /(?:الفائز|الفايز)/i.test(content);
-
-    if (hasWinnerKeyword && mentions.length > 0) {
-      winnerId = mentions[mentions.length - 1][1];
-    }
-
-    if (!winnerId) return;
-
-    const winnerMember = await msg.guild.members.fetch(winnerId).catch(() => null);
-    const winner = winnerMember?.user;
-    if (!winner) return;
-
-    wins[winner.id] = (wins[winner.id] || 0) + 1;
-    totalWins[winner.id] = (totalWins[winner.id] || 0) + 1;
-    saveAllFiles();
-
-    await msg.reply(`🏆 ${winner} فاز!`);
-    await updateLeaderboard(msg.channel);
-
-    await sendResultsLog(client, {
-      title: "🏅 لوق تسجيل الفوز ",
-      color: 0x2ecc71,
-      fields: [
-        { name: "الفائز", value: `<@${winner.id}>`, inline: true },
-        { name: "رصيد الأسبوع", value: `${wins[winner.id]}`, inline: true },
-        { name: "الرصيد الكلي", value: `${totalWins[winner.id]}`, inline: true },
-        { name: "الرسالة", value: `[رابط الرسالة](${msg.url})`, inline: false }
-      ]
-    });
   });
 }
 
