@@ -13,6 +13,9 @@ const {
 const EPHEMERAL_FLAG = 64;
 const PAGE_SIZE = 25;
 
+// ضع آيدي روم التقسيمة الثابت هنا (اتركه '' لو تبغاه يعتمد على رومك الحالي)
+const DIVISION_VOICE_CHANNEL_ID = '1359226687216418856';
+
 // ضع آيديات رومات Tim 1 إلى Tim 10 هنا
 const TARGET_VOICE_ROOMS = [
   { label: 'Tim 1', id: '1359280052109443173' },
@@ -76,22 +79,24 @@ function buildMoveEmbed(session, guild) {
     .map((id) => guild.members.cache.get(id)?.displayName || id)
     .slice(0, 15);
 
+  const lines = [
+    `**العدد الحالي في الروم:** ${allMembers.length}`,
+    `**المحددون حالياً:** ${session.selectedIds.size}`,
+    selectedNames.length
+      ? selectedNames.map((n, i) => `${i + 1}. ${n}`).join('\n') +
+        (session.selectedIds.size > 15 ? `\n... و${session.selectedIds.size - 15} آخرين` : '')
+      : 'لم يتم تحديد أعضاء بعد.',
+    `**الصفحة:** ${session.page + 1} / ${totalPages}`
+  ];
+
+  if (session.filterQuery) {
+    lines.push(`**الفلتر:** \`${session.filterQuery}\` (${filtered.length})`);
+  }
+
   return new EmbedBuilder()
-    .setTitle('🔀 نقل أعضاء التقسيمة الصوتي')
+    .setTitle('نقل أعضاء التقسيمة الصوتي')
     .setColor(0x5865F2)
-    .addFields(
-      { name: 'الروم المصدر', value: session.sourceChannelId ? `<#${session.sourceChannelId}>` : 'غير محدد', inline: true },
-      { name: 'العدد الحالي في الروم', value: `${allMembers.length}`, inline: true },
-      { name: 'النتائج بعد الفلتر', value: `${filtered.length}`, inline: true },
-      { name: 'المحددين حالياً', value: `${session.selectedIds.size}`, inline: true },
-      { name: 'الصفحة', value: `${session.page + 1} / ${totalPages}`, inline: true },
-      { name: 'الفلتر الحالي', value: session.filterQuery ? `\`${session.filterQuery}\`` : 'بدون فلتر', inline: true }
-    )
-    .setDescription(
-      selectedNames.length
-        ? `**المحددون:**\n${selectedNames.map((n, i) => `${i + 1}. ${n}`).join('\n')}${session.selectedIds.size > 15 ? `\n... و${session.selectedIds.size - 15} آخرين` : ''}`
-        : 'لم يتم تحديد أعضاء بعد.'
-    )
+    .setDescription(lines.join('\n'))
     .setTimestamp();
 }
 
@@ -107,10 +112,10 @@ function buildMoveComponents(session, guild) {
         value: m.id,
         default: session.selectedIds.has(m.id)
       }))
-    : [{ label: 'لا يوجد أعضاء مطابقون للفلتر', value: 'none', default: false }];
+    : [{ label: 'لا يوجد أعضاء مطابقون', value: 'none', default: false }];
 
   const memberSelect = new StringSelectMenuBuilder()
-    .setCustomId(`move_select_${session.id}`)
+    .setCustomId(`msel:${session.id}`)
     .setPlaceholder('اختر لاعب أو أكثر')
     .setMinValues(0)
     .setMaxValues(Math.max(1, memberOptions.length))
@@ -119,7 +124,7 @@ function buildMoveComponents(session, guild) {
 
   const validRooms = TARGET_VOICE_ROOMS.filter((r) => /^\d{17,20}$/.test(r.id));
   const roomSelect = new StringSelectMenuBuilder()
-    .setCustomId(`move_room_${session.id}`)
+    .setCustomId(`mroom:${session.id}`)
     .setPlaceholder('اختر روم التيم للنقل')
     .addOptions(
       (validRooms.length ? validRooms : [{ label: 'اضبط آيديات الرومات أولاً', value: 'none' }]).map((r) => ({
@@ -131,22 +136,22 @@ function buildMoveComponents(session, guild) {
 
   const navRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`move_prev_${session.id}`)
+      .setCustomId(`mbtn:prev:${session.id}`)
       .setLabel('السابق')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(session.page <= 0),
     new ButtonBuilder()
-      .setCustomId(`move_next_${session.id}`)
+      .setCustomId(`mbtn:next:${session.id}`)
       .setLabel('التالي')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(session.page >= totalPages - 1),
     new ButtonBuilder()
-      .setCustomId(`move_select_page_${session.id}`)
+      .setCustomId(`mbtn:selpage:${session.id}`)
       .setLabel('تحديد الصفحة')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(pageMembers.length === 0),
     new ButtonBuilder()
-      .setCustomId(`move_clear_${session.id}`)
+      .setCustomId(`mbtn:clear:${session.id}`)
       .setLabel('إلغاء التحديد')
       .setStyle(ButtonStyle.Danger)
       .setDisabled(session.selectedIds.size === 0)
@@ -154,20 +159,20 @@ function buildMoveComponents(session, guild) {
 
   const actionRow = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId(`move_search_${session.id}`)
+      .setCustomId(`mbtn:search:${session.id}`)
       .setLabel('بحث / فلترة')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId(`move_reset_filter_${session.id}`)
+      .setCustomId(`mbtn:reset:${session.id}`)
       .setLabel('مسح الفلتر')
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(!session.filterQuery),
     new ButtonBuilder()
-      .setCustomId(`move_refresh_${session.id}`)
+      .setCustomId(`mbtn:refresh:${session.id}`)
       .setLabel('تحديث الأسماء')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId(`move_exec_${session.id}`)
+      .setCustomId(`mbtn:exec:${session.id}`)
       .setLabel(`نقل المحددين (${session.selectedIds.size})`)
       .setStyle(ButtonStyle.Success)
       .setDisabled(session.selectedIds.size === 0 || !session.targetRoomId)
@@ -193,7 +198,6 @@ function initMoveSystem(client) {
     const content = message.content.trim();
     const lower = content.toLowerCase();
 
-    // نقل سريع بالمنشن: !move @user1 @user2 Tim 3
     if (lower.startsWith('!move ')) {
       const member = message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
       if (!hasMovePermission(member)) {
@@ -226,14 +230,14 @@ function initMoveSystem(client) {
       return message.reply({ content: '❌ ليس لديك صلاحية النقل.' }).catch(() => {});
     }
 
-    const sourceChannelId = member?.voice?.channelId;
+    const sourceChannelId = DIVISION_VOICE_CHANNEL_ID || member?.voice?.channelId;
     if (!sourceChannelId) {
-      return message.reply({ content: '❌ ادخل الروم الصوتي الذي تريد النقل منه أولاً.' }).catch(() => {});
+      return message.reply({ content: '❌ ادخل روم التقسيمة أو حدد DIVISION_VOICE_CHANNEL_ID.' }).catch(() => {});
     }
 
     await message.guild.members.fetch().catch(() => null);
 
-    const sessionId = `${message.author.id}_${Date.now()}`;
+    const sessionId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const session = {
       id: sessionId,
       ownerId: message.author.id,
@@ -256,16 +260,16 @@ function initMoveSystem(client) {
   client.on('interactionCreate', async (interaction) => {
     if (!interaction.guild) return;
 
-    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('move_')) {
-      const parts = interaction.customId.split('_');
-      const kind = parts[1];
-      const sessionId = parts.slice(2).join('_');
+    if (interaction.isStringSelectMenu()) {
+      const [prefix, sessionId] = interaction.customId.split(':');
+      if (prefix !== 'msel' && prefix !== 'mroom') return;
+
       const session = sessions.get(sessionId);
       if (!session) {
         return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
       }
 
-      if (kind === 'select') {
+      if (prefix === 'msel') {
         const filtered = getFilteredMembers(session, interaction.guild);
         const start = session.page * PAGE_SIZE;
         const pageIds = new Set(filtered.slice(start, start + PAGE_SIZE).map((m) => m.id));
@@ -274,7 +278,7 @@ function initMoveSystem(client) {
         for (const val of interaction.values) {
           if (val !== 'none') session.selectedIds.add(val);
         }
-      } else if (kind === 'room') {
+      } else if (prefix === 'mroom') {
         const chosen = interaction.values[0];
         session.targetRoomId = chosen && chosen !== 'none' ? chosen : null;
       }
@@ -285,10 +289,10 @@ function initMoveSystem(client) {
       });
     }
 
-    if (interaction.isButton() && interaction.customId.startsWith('move_')) {
-      const parts = interaction.customId.split('_');
-      const action = parts.slice(1, -1).join('_');
-      const sessionId = parts[parts.length - 1];
+    if (interaction.isButton()) {
+      const [prefix, action, sessionId] = interaction.customId.split(':');
+      if (prefix !== 'mbtn') return;
+
       const session = sessions.get(sessionId);
       if (!session) {
         return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
@@ -296,7 +300,7 @@ function initMoveSystem(client) {
 
       if (action === 'search') {
         const modal = new ModalBuilder()
-          .setCustomId(`move_search_modal_${sessionId}`)
+          .setCustomId(`mmodal:${sessionId}`)
           .setTitle('فلترة أعضاء الروم');
 
         const input = new TextInputBuilder()
@@ -310,14 +314,14 @@ function initMoveSystem(client) {
         return interaction.showModal(modal);
       }
 
-      if (action === 'reset_filter') {
+      if (action === 'reset') {
         session.filterQuery = '';
         session.page = 0;
       } else if (action === 'prev') {
         session.page = Math.max(0, session.page - 1);
       } else if (action === 'next') {
         session.page += 1;
-      } else if (action === 'select_page') {
+      } else if (action === 'selpage') {
         const filtered = getFilteredMembers(session, interaction.guild);
         const start = session.page * PAGE_SIZE;
         for (const m of filtered.slice(start, start + PAGE_SIZE)) {
@@ -358,8 +362,10 @@ function initMoveSystem(client) {
       });
     }
 
-    if (interaction.isModalSubmit() && interaction.customId.startsWith('move_search_modal_')) {
-      const sessionId = interaction.customId.replace('move_search_modal_', '');
+    if (interaction.isModalSubmit()) {
+      const [prefix, sessionId] = interaction.customId.split(':');
+      if (prefix !== 'mmodal') return;
+
       const session = sessions.get(sessionId);
       if (!session) {
         return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
