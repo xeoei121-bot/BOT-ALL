@@ -81,7 +81,7 @@ async function sendResultsLog(client, { title, color, fields, description }) {
     const embed = new EmbedBuilder()
       .setColor(color || 0x2b2d31)
       .setTitle(title)
-      .setFooter({ text: "Division Stars • Results Log" })
+      .setFooter({ text: "39F" })
       .setTimestamp();
 
     if (description) embed.setDescription(description);
