@@ -13,8 +13,11 @@ const {
 const EPHEMERAL_FLAG = 64;
 const PAGE_SIZE = 25;
 
-// ضع آيدي روم التقسيمة الثابت هنا (اتركه '' لو تبغاه يعتمد على رومك الحالي)
-const DIVISION_VOICE_CHANNEL_ID = '1495462892026200104';
+// ضع آيدي روم التقسيمة الثابت هنا
+const DIVISION_VOICE_CHANNEL_ID = '1359226687216418856';
+
+// ضع آيدي روم الانتظار هنا
+const WAITING_VOICE_CHANNEL_ID = '1359281333205074138';
 
 // ضع آيديات رومات Tim 1 إلى Tim 10 هنا
 const TARGET_VOICE_ROOMS = [
@@ -33,6 +36,51 @@ const TARGET_VOICE_ROOMS = [
 const CONFIG = {
   STAFF_ROLE_ID: '1495462892026200104'
 };
+
+function isSnowflake(id) {
+  return typeof id === 'string' && /^\d{17,20}$/.test(id.trim());
+}
+
+function getSourceOptions() {
+  const list = [];
+  if (isSnowflake(DIVISION_VOICE_CHANNEL_ID)) {
+    list.push({ label: 'من: التقسيمة', value: DIVISION_VOICE_CHANNEL_ID });
+  }
+  if (isSnowflake(WAITING_VOICE_CHANNEL_ID)) {
+    list.push({ label: 'من: الانتظار', value: WAITING_VOICE_CHANNEL_ID });
+  }
+  return list;
+}
+
+function getTargetOptions(sourceChannelId) {
+  const rooms = [];
+
+  // إذا السحب من الانتظار، أظهر التقسيمة أولاً ثم Tim 1 إلى Tim 10
+  if (
+    isSnowflake(WAITING_VOICE_CHANNEL_ID) &&
+    sourceChannelId === WAITING_VOICE_CHANNEL_ID &&
+    isSnowflake(DIVISION_VOICE_CHANNEL_ID)
+  ) {
+    rooms.push({ label: 'التقسيمة', id: DIVISION_VOICE_CHANNEL_ID });
+  }
+
+  for (const r of TARGET_VOICE_ROOMS) {
+    if (!isSnowflake(r.id)) continue;
+    if (r.id === sourceChannelId) continue;
+    rooms.push({ label: r.label, id: r.id });
+  }
+
+  // إذا كان المصدر هو التقسيمة، أضف الانتظار كخيار إضافي إن رغبت (اختياري)
+  if (
+    isSnowflake(DIVISION_VOICE_CHANNEL_ID) &&
+    sourceChannelId === DIVISION_VOICE_CHANNEL_ID &&
+    isSnowflake(WAITING_VOICE_CHANNEL_ID)
+  ) {
+    rooms.push({ label: 'الانتظار', id: WAITING_VOICE_CHANNEL_ID });
+  }
+
+  return rooms.slice(0, 25);
+}
 
 function cleanSortName(member) {
   const raw = member.displayName || member.user.username || '';
@@ -69,6 +117,12 @@ function getFilteredMembers(session, guild) {
   });
 }
 
+function getSourceLabel(sourceChannelId) {
+  if (sourceChannelId === DIVISION_VOICE_CHANNEL_ID) return 'التقسيمة';
+  if (sourceChannelId === WAITING_VOICE_CHANNEL_ID) return 'الانتظار';
+  return sourceChannelId ? `<#${sourceChannelId}>` : 'غير محدد';
+}
+
 function buildMoveEmbed(session, guild) {
   const allMembers = getRoomMembers(guild, session.sourceChannelId);
   const filtered = getFilteredMembers(session, guild);
@@ -80,6 +134,7 @@ function buildMoveEmbed(session, guild) {
     .slice(0, 15);
 
   const lines = [
+    `**المصدر الحالي:** ${getSourceLabel(session.sourceChannelId)}`,
     `**العدد الحالي في الروم:** ${allMembers.length}`,
     `**المحددون حالياً:** ${session.selectedIds.size}`,
     selectedNames.length
@@ -101,6 +156,21 @@ function buildMoveEmbed(session, guild) {
 }
 
 function buildMoveComponents(session, guild) {
+  const sourceOptions = getSourceOptions();
+  const sourceSelect = new StringSelectMenuBuilder()
+    .setCustomId(`msrc:${session.id}`)
+    .setPlaceholder('اختر من وين تسحب (التقسيمة / الانتظار)')
+    .addOptions(
+      (sourceOptions.length
+        ? sourceOptions
+        : [{ label: 'اضبط آيدي التقسيمة والانتظار أولاً', value: 'none' }]
+      ).map((r) => ({
+        label: r.label,
+        value: r.value,
+        default: session.sourceChannelId === r.value
+      }))
+    );
+
   const filtered = getFilteredMembers(session, guild);
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const start = session.page * PAGE_SIZE;
@@ -122,12 +192,20 @@ function buildMoveComponents(session, guild) {
     .setDisabled(pageMembers.length === 0)
     .addOptions(memberOptions);
 
-  const validRooms = TARGET_VOICE_ROOMS.filter((r) => /^\d{17,20}$/.test(r.id));
+  const targetRooms = getTargetOptions(session.sourceChannelId);
+  if (session.targetRoomId && !targetRooms.some((r) => r.id === session.targetRoomId)) {
+    session.targetRoomId = null;
+  }
+
   const roomSelect = new StringSelectMenuBuilder()
     .setCustomId(`mroom:${session.id}`)
-    .setPlaceholder('اختر روم التيم للنقل')
+    .setPlaceholder(
+      session.sourceChannelId === WAITING_VOICE_CHANNEL_ID
+        ? 'اختر الوجهة (التقسيمة أو Tim 1 - Tim 10)'
+        : 'اختر روم التيم للنقل'
+    )
     .addOptions(
-      (validRooms.length ? validRooms : [{ label: 'اضبط آيديات الرومات أولاً', value: 'none' }]).map((r) => ({
+      (targetRooms.length ? targetRooms : [{ label: 'اضبط آيديات الرومات أولاً', value: 'none' }]).map((r) => ({
         label: r.label,
         value: r.id,
         default: session.targetRoomId === r.id
@@ -179,6 +257,7 @@ function buildMoveComponents(session, guild) {
   );
 
   return [
+    new ActionRowBuilder().addComponents(sourceSelect),
     new ActionRowBuilder().addComponents(memberSelect),
     new ActionRowBuilder().addComponents(roomSelect),
     navRow,
@@ -205,12 +284,18 @@ function initMoveSystem(client) {
       }
 
       const mentions = [...message.mentions.members.values()];
-      const roomMatch = TARGET_VOICE_ROOMS.find((r) =>
+      const allTargets = [
+        ...(isSnowflake(DIVISION_VOICE_CHANNEL_ID)
+          ? [{ label: 'التقسيمة', id: DIVISION_VOICE_CHANNEL_ID }]
+          : []),
+        ...TARGET_VOICE_ROOMS
+      ];
+      const roomMatch = allTargets.find((r) =>
         new RegExp(`\\b${r.label.replace(/\s+/g, '\\s*')}\\b`, 'i').test(content)
       );
 
-      if (!mentions.length || !roomMatch || !/^\d{17,20}$/.test(roomMatch.id)) {
-        return message.reply({ content: '❌ الاستخدام: `!move @عضو1 @عضو2 Tim 1`' }).catch(() => {});
+      if (!mentions.length || !roomMatch || !isSnowflake(roomMatch.id)) {
+        return message.reply({ content: '❌ الاستخدام: `!move @عضو1 @عضو2 التقسيمة` أو `Tim 1`' }).catch(() => {});
       }
 
       let moved = 0;
@@ -230,9 +315,13 @@ function initMoveSystem(client) {
       return message.reply({ content: '❌ ليس لديك صلاحية النقل.' }).catch(() => {});
     }
 
-    const sourceChannelId = DIVISION_VOICE_CHANNEL_ID || member?.voice?.channelId;
-    if (!sourceChannelId) {
-      return message.reply({ content: '❌ ادخل روم التقسيمة أو حدد DIVISION_VOICE_CHANNEL_ID.' }).catch(() => {});
+    const defaultSource =
+      (isSnowflake(DIVISION_VOICE_CHANNEL_ID) && DIVISION_VOICE_CHANNEL_ID) ||
+      (isSnowflake(WAITING_VOICE_CHANNEL_ID) && WAITING_VOICE_CHANNEL_ID) ||
+      member?.voice?.channelId;
+
+    if (!defaultSource) {
+      return message.reply({ content: '❌ حدد DIVISION_VOICE_CHANNEL_ID أو WAITING_VOICE_CHANNEL_ID.' }).catch(() => {});
     }
 
     await message.guild.members.fetch().catch(() => null);
@@ -242,7 +331,7 @@ function initMoveSystem(client) {
       id: sessionId,
       ownerId: message.author.id,
       guildId: message.guild.id,
-      sourceChannelId,
+      sourceChannelId: defaultSource,
       targetRoomId: null,
       selectedIds: new Set(),
       filterQuery: '',
@@ -262,14 +351,22 @@ function initMoveSystem(client) {
 
     if (interaction.isStringSelectMenu()) {
       const [prefix, sessionId] = interaction.customId.split(':');
-      if (prefix !== 'msel' && prefix !== 'mroom') return;
+      if (prefix !== 'msrc' && prefix !== 'msel' && prefix !== 'mroom') return;
 
       const session = sessions.get(sessionId);
       if (!session) {
         return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
       }
 
-      if (prefix === 'msel') {
+      if (prefix === 'msrc') {
+        const chosen = interaction.values[0];
+        if (chosen && chosen !== 'none') {
+          session.sourceChannelId = chosen;
+          session.selectedIds.clear();
+          session.targetRoomId = null;
+          session.page = 0;
+        }
+      } else if (prefix === 'msel') {
         const filtered = getFilteredMembers(session, interaction.guild);
         const start = session.page * PAGE_SIZE;
         const pageIds = new Set(filtered.slice(start, start + PAGE_SIZE).map((m) => m.id));
@@ -333,7 +430,7 @@ function initMoveSystem(client) {
         await interaction.guild.members.fetch().catch(() => null);
       } else if (action === 'exec') {
         if (!session.targetRoomId) {
-          return interaction.reply({ content: '❌ اختر روم التيم أولاً.', flags: EPHEMERAL_FLAG });
+          return interaction.reply({ content: '❌ اختر روم الوجهة أولاً.', flags: EPHEMERAL_FLAG });
         }
 
         await interaction.deferUpdate();
