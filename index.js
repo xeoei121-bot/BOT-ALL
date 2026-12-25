@@ -1,7 +1,7 @@
 try {
   require('dotenv').config();
 } catch (_) {
-
+  // على Railway نعتمد على Variables مباشرة إذا dotenv غير مثبتة
 }
 
 const { Client, GatewayIntentBits, Partials, PermissionsBitField } = require('discord.js');
@@ -12,9 +12,11 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
-    GatewayIntentBits.GuildVoiceStates
+    GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildMessageReactions,
+    GatewayIntentBits.GuildMembers
   ],
-  partials: [Partials.Channel]
+  partials: [Partials.Channel, Partials.Message, Partials.Reaction]
 });
 
 // ====== القيم ======
@@ -48,9 +50,42 @@ const ROLE_MAX = {
 };
 
 const DATA_FILE = "./data.json";
+const BOT_COMMANDS = new Set([
+  "!start",
+  "!end",
+  "!addstar",
+  "!removestar",
+  "!done",
+  "!wins",
+  "!ترتيب",
+  "!addwin",
+  "!removewin",
+  "!delwin",
+  "!topwins",
+  "!resetwins",
+  "!board",
+  "!top",
+  "!all",
+  "!total",
+  "!res",
+  "!move",
+  "!clubs"
+]);
 
 function loadData() {
-  return fs.readJsonSync(DATA_FILE);
+  fs.ensureFileSync(DATA_FILE);
+  try {
+    const raw = fs.readJsonSync(DATA_FILE);
+    return {
+      enabled: Boolean(raw.enabled),
+      players: raw.players && typeof raw.players === "object" ? raw.players : {},
+      leaderboardMessageId: raw.leaderboardMessageId || null
+    };
+  } catch {
+    const fresh = { enabled: false, players: {}, leaderboardMessageId: null };
+    fs.writeJsonSync(DATA_FILE, fresh, { spaces: 2 });
+    return fresh;
+  }
 }
 
 function saveData(data) {
@@ -99,7 +134,8 @@ function getLeaderboard(data, guild) {
 
 async function updateLeaderboard() {
   const data = loadData();
-  const channel = await client.channels.fetch(LOG_CHANNEL_ID);
+  const channel = await client.channels.fetch(LOG_CHANNEL_ID).catch(() => null);
+  if (!channel || !channel.isTextBased()) return;
   const guild = channel.guild;
 
   const content = getLeaderboard(data, guild);
@@ -121,141 +157,168 @@ async function updateLeaderboard() {
 }
 
 client.on("messageCreate", async (message) => {
-  if (message.author.bot) return;
+  if (message.author.bot || !message.guild) return;
 
-  const data = loadData();
+  try {
+    const data = loadData();
 
-  if (message.content.startsWith("!")) {
-    const args = message.content.split(" ");
-    const cmd = args[0].toLowerCase();
+    if (message.content.startsWith("!")) {
+      const args = message.content.trim().split(/\s+/);
+      const cmd = args[0].toLowerCase();
 
-    // حذف الأمر من الشات
-    if (message.member.permissions.has(PermissionsBitField.Flags.ManageMessages)) {
-      message.delete().catch(() => {});
+      // حذف الرسائل الإدارية غير التابعة لأوامر البوت فقط
+      if (!BOT_COMMANDS.has(cmd) && message.member?.permissions?.has(PermissionsBitField.Flags.ManageMessages)) {
+        message.delete().catch(() => {});
+      }
+
+      if (cmd === "!start") {
+        if (!message.member?.roles?.cache?.some(r => STAR_MANAGERS.includes(r.id)) && !message.member?.permissions?.has(PermissionsBitField.Flags.Administrator)) {
+          return message.reply("❌ هذا الأمر لرتبة التحكم بالنجوم فقط.");
+        }
+        data.enabled = true;
+        saveData(data);
+        await message.reply("✅ تم تفعيل ترشيحات نجوم التقسيمة.");
+        await message.delete().catch(() => {});
+        await sendStarsLog("▶️ تفعيل الترشيحات", 0x57f287, [
+          { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
+        ]);
+        return;
+      }
+
+      if (cmd === "!end") {
+        if (!message.member?.roles?.cache?.some(r => STAR_MANAGERS.includes(r.id)) && !message.member?.permissions?.has(PermissionsBitField.Flags.Administrator)) {
+          return message.reply("❌ هذا الأمر لرتبة التحكم بالنجوم فقط.");
+        }
+        data.enabled = false;
+
+        const channel = await client.channels.fetch(LOG_CHANNEL_ID).catch(() => null);
+        if (channel && channel.isTextBased()) {
+          const finalBoard = getLeaderboard(data, channel.guild);
+          await channel.send("🏆 **النتائج النهائية:**\n\n" + finalBoard);
+        }
+
+        data.players = {};
+        data.leaderboardMessageId = null;
+        saveData(data);
+
+        await message.reply("⏹️ تم إنهاء وتصفير نجوم التقسيمة.");
+        await message.delete().catch(() => {});
+        await sendStarsLog("⏹️ إنهاء وتصفير النجوم", 0xed4245, [
+          { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
+        ]);
+        return;
+      }
+
+      // إضافة نقاط يدوي
+      if (cmd === "!addstar") {
+        if (!message.member?.roles?.cache?.some(r => STAR_MANAGERS.includes(r.id)) && !message.member?.permissions?.has(PermissionsBitField.Flags.Administrator)) return;
+
+        const user = message.mentions.users.first();
+        const amount = parseInt(args[2], 10) || 1;
+        if (!user) return message.reply("❌ منشن العضو: `!addstar @عضو [العدد]`");
+
+        if (!data.players[user.id]) data.players[user.id] = { stars: 0 };
+        data.players[user.id].stars += amount;
+
+        saveData(data);
+        await updateLeaderboard();
+
+        const logChannel = await client.channels.fetch(LOG_CHANNEL_ID).catch(() => null);
+        if (logChannel && logChannel.isTextBased()) {
+          await logChannel.send(`✅ ${message.author} أعطى ${user} ${amount} ⭐`);
+        }
+
+        await message.reply(`✅ تمت إضافة **${amount}** ⭐ لـ ${user}.`);
+        await message.delete().catch(() => {});
+
+        await sendStarsLog("⭐ إضافة نجوم يدوية", 0x57f287, [
+          { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true },
+          { name: "العضو", value: `<@${user.id}>`, inline: true },
+          { name: "العدد", value: `+${amount}`, inline: true },
+          { name: "الإجمالي", value: `${data.players[user.id].stars} ⭐`, inline: true }
+        ]);
+        return;
+      }
+
+      // إزالة نقاط يدوي
+      if (cmd === "!removestar") {
+        if (!message.member?.roles?.cache?.some(r => STAR_MANAGERS.includes(r.id)) && !message.member?.permissions?.has(PermissionsBitField.Flags.Administrator)) return;
+
+        const user = message.mentions.users.first();
+        const amount = parseInt(args[2], 10) || 1;
+        if (!user || !data.players[user.id]) return message.reply("❌ العضو غير موجود في القائمة.");
+
+        data.players[user.id].stars -= amount;
+        if (data.players[user.id].stars < 0) data.players[user.id].stars = 0;
+
+        saveData(data);
+        await updateLeaderboard();
+
+        const logChannel = await client.channels.fetch(LOG_CHANNEL_ID).catch(() => null);
+        if (logChannel && logChannel.isTextBased()) {
+          await logChannel.send(`⚠️ ${message.author} أزال ${amount} ⭐ من ${user}`);
+        }
+
+        await message.reply(`⚠️ تمت إزالة **${amount}** ⭐ من ${user}.`);
+        await message.delete().catch(() => {});
+
+        await sendStarsLog("⚠️ إزالة نجوم يدوية", 0xfee75c, [
+          { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true },
+          { name: "العضو", value: `<@${user.id}>`, inline: true },
+          { name: "العدد", value: `-${amount}`, inline: true },
+          { name: "المتبقي", value: `${data.players[user.id].stars} ⭐`, inline: true }
+        ]);
+        return;
+      }
     }
 
-    if (cmd === "!start") {
-      data.enabled = true;
-      saveData(data);
-      await sendStarsLog("▶️ تفعيل الترشيحات", 0x57f287, [
-        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
-      ]);
-      return;
+    // ===== الترشيحات من الأعضاء =====
+    if (!data.enabled) return;
+    if (message.channel.id !== TARGET_CHANNEL_ID) return;
+
+    const mentions = [...message.mentions.users.values()];
+    if (mentions.length === 0) return;
+
+    const memberRoles = message.member?.roles?.cache?.map(r => r.id) || [];
+    let max = 2;
+    for (const r of memberRoles) {
+      if (ROLE_MAX[r]) {
+        max = ROLE_MAX[r];
+        break;
+      }
     }
 
-    if (cmd === "!end") {
-      data.enabled = false;
-
-      const channel = await client.channels.fetch(LOG_CHANNEL_ID);
-      const guild = channel.guild;
-
-      const finalBoard = getLeaderboard(data, guild);
-      await channel.send("🏆 **النتائج النهائية:**\n\n" + finalBoard);
-
-      data.players = {};
-      data.leaderboardMessageId = null;
-      saveData(data);
-
-      await sendStarsLog("⏹️ إنهاء وتصفير النجوم", 0xed4245, [
-        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
-      ]);
-      return;
+    if (mentions.length > max) {
+      return message.reply(`ترشيحك لن يتم اعتماده بسبب ان ماعندك رتبة تسمح لك ترشح اكثر من ${max}`);
     }
 
-    // إضافة نقاط يدوي
-    if (cmd === "!addstar") {
-      if (!message.member.roles.cache.some(r => STAR_MANAGERS.includes(r.id))) return;
+    // إزالة التكرار
+    const unique = [...new Set(mentions.map(u => u.id))];
 
-      const user = message.mentions.users.first();
-      const amount = parseInt(args[2]) || 1;
-      if (!user) return;
+    unique.forEach(id => {
+      if (id === message.author.id) return; // منع الترشيح لنفسه
 
-      if (!data.players[user.id]) data.players[user.id] = { stars: 0 };
-      data.players[user.id].stars += amount;
+      if (!data.players[id]) {
+        data.players[id] = { stars: 0 };
+      }
 
-      saveData(data);
-      updateLeaderboard();
+      // ✅ الروم الثاني يسجل الترشيحات بدون حد
+      data.players[id].stars += 1;
+    });
 
-      const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
-      logChannel.send(`✅ ${message.author} أعطى ${user} ${amount} ⭐`);
-
-      await sendStarsLog("⭐ إضافة نجوم يدوية", 0x57f287, [
-        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true },
-        { name: "العضو", value: `<@${user.id}>`, inline: true },
-        { name: "العدد", value: `+${amount}`, inline: true },
-        { name: "الإجمالي", value: `${data.players[user.id].stars} ⭐`, inline: true }
-      ]);
-      return;
-    }
-
-    // إزالة نقاط يدوي
-    if (cmd === "!removestar") {
-      if (!message.member.roles.cache.some(r => STAR_MANAGERS.includes(r.id))) return;
-
-      const user = message.mentions.users.first();
-      const amount = parseInt(args[2]) || 1;
-      if (!user || !data.players[user.id]) return;
-
-      data.players[user.id].stars -= amount;
-      if (data.players[user.id].stars < 0) data.players[user.id].stars = 0;
-
-      saveData(data);
-      updateLeaderboard();
-
-      const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
-      logChannel.send(`⚠️ ${message.author} أزال ${amount} ⭐ من ${user}`);
-
-      await sendStarsLog("⚠️ إزالة نجوم يدوية", 0xfee75c, [
-        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true },
-        { name: "العضو", value: `<@${user.id}>`, inline: true },
-        { name: "العدد", value: `-${amount}`, inline: true },
-        { name: "المتبقي", value: `${data.players[user.id].stars} ⭐`, inline: true }
-      ]);
-      return;
-    }
+    saveData(data);
+    await updateLeaderboard();
+  } catch (err) {
+    console.error("[index] messageCreate error:", err.message);
   }
-
-  // ===== الترشيحات من الأعضاء =====
-  if (!data.enabled) return;
-  if (message.channel.id !== TARGET_CHANNEL_ID) return;
-
-  const mentions = [...message.mentions.users.values()];
-  if (mentions.length === 0) return;
-
-  const memberRoles = message.member.roles.cache.map(r => r.id);
-  let max = 2;
-  for (const r of memberRoles) {
-    if (ROLE_MAX[r]) {
-      max = ROLE_MAX[r];
-      break;
-    }
-  }
-
-  if (mentions.length > max) {
-    return message.reply(`ترشيحك لن يتم اعتماده بسبب ان ماعندك رتبة تسمح لك ترشح اكثر من ${max}`);
-  }
-
-  // إزالة التكرار
-  const unique = [...new Set(mentions.map(u => u.id))];
-
-  unique.forEach(id => {
-    if (id === message.author.id) return; // منع الترشيح لنفسه
-
-    if (!data.players[id]) {
-      data.players[id] = { stars: 0 };
-    }
-
-    // ✅ الروم الثاني يسجل الترشيحات بدون حد
-    data.players[id].stars += 1;
-  });
-
-  saveData(data);
-  updateLeaderboard();
 });
 
 const { initWinsSystem } = require('./winsSystem');
 const { initMoveSystem } = require('./moveSystem');
+const { initClubsSystem } = require('./clubsSystem');
+
 initWinsSystem(client);
 initMoveSystem(client);
+initClubsSystem(client);
 
 client.login(TOKEN);
