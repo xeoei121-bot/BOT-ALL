@@ -16,14 +16,14 @@ const PAGE_SIZE = 25;
 
 // ضع آيديات رومات Tim 1 إلى Tim 8 هنا
 const TARGET_VOICE_ROOMS = [
-  { label: 'Tim 1', id: '1494687636273762546' },
-  { label: 'Tim 2', id: '1565207342713143337' },
-  { label: 'Tim 3', id: 'PUT_TIM_3_ID_HERE' },
-  { label: 'Tim 4', id: 'PUT_TIM_4_ID_HERE' },
-  { label: 'Tim 5', id: 'PUT_TIM_5_ID_HERE' },
-  { label: 'Tim 6', id: 'PUT_TIM_6_ID_HERE' },
-  { label: 'Tim 7', id: 'PUT_TIM_7_ID_HERE' },
-  { label: 'Tim 8', id: 'PUT_TIM_8_ID_HERE' }
+  { label: 'Tim 1', id: '1359280052109443173' },
+  { label: 'Tim 2', id: '1359280380599079022' },
+  { label: 'Tim 3', id: '1359280446952833095' },
+  { label: 'Tim 4', id: '1359280489923477754' },
+  { label: 'Tim 5', id: '1359280772707651684' },
+  { label: 'Tim 6', id: '1359280733650288723' },
+  { label: 'Tim 7', id: '1494687589616320654' },
+  { label: 'Tim 8', id: '1494687636273762546' }
 ];
 
 const sessions = new Map();
