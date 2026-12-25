@@ -36,7 +36,7 @@ const STAR_MANAGERS = [
 // تعيين الحد الأقصى لكل رتبة عند الترشيح
 const ROLE_MAX = {
   [CAPTAIN_ROLE_ID]: 2,
-  [BEST_CAPTAIN_ROLE_ID]: 3,
+  [BEST_CAPTAIN_ROLE_ID]: 2,
   [BELT_ROLE_ID]: 3,
   [GREATEST_CAPTAIN_ROLE_ID]: 4
 };
