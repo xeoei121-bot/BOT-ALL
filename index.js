@@ -1,7 +1,7 @@
 try {
   require('dotenv').config();
 } catch (_) {
-  // على Railway نعتمد على Variables مباشرة إذا dotenv غير مثبتة
+
 }
 
 const { Client, GatewayIntentBits, Partials, PermissionsBitField } = require('discord.js');
@@ -21,6 +21,7 @@ const client = new Client({
 const TOKEN = process.env.TOKEN;
 const TARGET_CHANNEL_ID = "1483164935436374096"; // روم الترشيحات
 const LOG_CHANNEL_ID = "1514467163224801280"; // روم اللوحة
+const STARS_LOG_CHANNEL_ID = "1569806154098409512"; // لوق نجوم التقسيمة
 
 // الرتب (الكباتن)
 const CAPTAIN_ROLE_ID = "1487063117375602819";
@@ -54,6 +55,27 @@ function loadData() {
 
 function saveData(data) {
   fs.writeJsonSync(DATA_FILE, data, { spaces: 2 });
+}
+
+async function sendStarsLog(title, color, fields) {
+  try {
+    const logChannel = await client.channels.fetch(STARS_LOG_CHANNEL_ID);
+    if (!logChannel || !logChannel.isTextBased()) return;
+
+    await logChannel.send({
+      embeds: [
+        {
+          color,
+          title,
+          fields,
+          footer: { text: "Division Stars • Stars Log" },
+          timestamp: new Date().toISOString()
+        }
+      ]
+    });
+  } catch (err) {
+    console.error("[index] Stars log error:", err.message);
+  }
 }
 
 function getLeaderboard(data, guild) {
@@ -115,6 +137,9 @@ client.on("messageCreate", async (message) => {
     if (cmd === "!start") {
       data.enabled = true;
       saveData(data);
+      await sendStarsLog("▶️ تفعيل الترشيحات", 0x57f287, [
+        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
+      ]);
       return;
     }
 
@@ -130,6 +155,10 @@ client.on("messageCreate", async (message) => {
       data.players = {};
       data.leaderboardMessageId = null;
       saveData(data);
+
+      await sendStarsLog("⏹️ إنهاء وتصفير النجوم", 0xed4245, [
+        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
+      ]);
       return;
     }
 
@@ -149,6 +178,13 @@ client.on("messageCreate", async (message) => {
 
       const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
       logChannel.send(`✅ ${message.author} أعطى ${user} ${amount} ⭐`);
+
+      await sendStarsLog("⭐ إضافة نجوم يدوية", 0x57f287, [
+        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true },
+        { name: "العضو", value: `<@${user.id}>`, inline: true },
+        { name: "العدد", value: `+${amount}`, inline: true },
+        { name: "الإجمالي", value: `${data.players[user.id].stars} ⭐`, inline: true }
+      ]);
       return;
     }
 
@@ -168,6 +204,13 @@ client.on("messageCreate", async (message) => {
 
       const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
       logChannel.send(`⚠️ ${message.author} أزال ${amount} ⭐ من ${user}`);
+
+      await sendStarsLog("⚠️ إزالة نجوم يدوية", 0xfee75c, [
+        { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true },
+        { name: "العضو", value: `<@${user.id}>`, inline: true },
+        { name: "العدد", value: `-${amount}`, inline: true },
+        { name: "المتبقي", value: `${data.players[user.id].stars} ⭐`, inline: true }
+      ]);
       return;
     }
   }
