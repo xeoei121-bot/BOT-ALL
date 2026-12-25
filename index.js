@@ -1,4 +1,8 @@
-require('dotenv').config();
+try {
+  require('dotenv').config();
+} catch (_) {
+  // على Railway نعتمد على Variables مباشرة إذا dotenv غير مثبتة
+}
 
 const { Client, GatewayIntentBits, Partials, PermissionsBitField } = require('discord.js');
 const fs = require('fs-extra');
@@ -7,7 +11,8 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildVoiceStates
   ],
   partials: [Partials.Channel]
 });
@@ -201,7 +206,7 @@ client.on("messageCreate", async (message) => {
     data.players[id].stars += 1;
   });
 
- saveData(data);
+  saveData(data);
   updateLeaderboard();
 });
 
