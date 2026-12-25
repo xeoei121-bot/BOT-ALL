@@ -184,7 +184,9 @@ function initWinsSystem(client) {
 
       data.rounds = Math.min(nextRounds, MAX_ROUNDS);
       await saveWinsData(data);
-      await message.reply(`تم تسجيل التقسيمة ${data.rounds}/${MAX_ROUNDS}`);
+
+      await message.delete().catch(() => null);
+      await message.channel.send(`تم تسجيل النتيجة — التقسيمة ${data.rounds}/${MAX_ROUNDS}`);
 
       if (data.rounds >= MAX_ROUNDS) {
         await announceAndReset(client, data);
