@@ -13,7 +13,10 @@ const {
 const EPHEMERAL_FLAG = 64;
 const PAGE_SIZE = 25;
 
-// ضع آيدي روم لوق النقل هنا (اتركه '' لتعطيل اللوق)
+// روم تشغيل لوحة النقل فقط (اتركه '' للسماح بأي روم)
+const MOVE_PANEL_CHANNEL_ID = '1495466678136606942';
+
+// روم إرسال لوق النقل فقط (مختلف عن روم اللوحة)
 const MOVE_LOG_CHANNEL_ID = '1569806154098409512';
 
 // ضع آيدي روم التقسيمة الثابت هنا
@@ -313,6 +316,8 @@ function initMoveSystem(client) {
     const lower = content.toLowerCase();
 
     if (lower.startsWith('!move ')) {
+      if (isSnowflake(MOVE_PANEL_CHANNEL_ID) && message.channel.id !== MOVE_PANEL_CHANNEL_ID) return;
+
       const member =
         message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
       if (!hasMovePermission(member)) {
@@ -369,6 +374,8 @@ function initMoveSystem(client) {
     }
 
     if (lower !== '!movepanel' && lower !== '!move') return;
+
+    if (isSnowflake(MOVE_PANEL_CHANNEL_ID) && message.channel.id !== MOVE_PANEL_CHANNEL_ID) return;
 
     const member =
       message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
@@ -434,3 +441,132 @@ function initMoveSystem(client) {
       } else if (prefix === 'msel') {
         const filtered = getFilteredMembers(session, interaction.guild);
         const start = session.page * PAGE_SIZE;
+        const pageIds = new Set(filtered.slice(start, start + PAGE_SIZE).map((m) => m.id));
+
+        for (const id of pageIds) session.selectedIds.delete(id);
+        for (const val of interaction.values) {
+          if (val !== 'none') session.selectedIds.add(val);
+        }
+      } else if (prefix === 'mroom') {
+        const chosen = interaction.values[0];
+        session.targetRoomId = chosen && chosen !== 'none' ? chosen : null;
+      }
+
+      return interaction.update({
+        embeds: [buildMoveEmbed(session, interaction.guild)],
+        components: buildMoveComponents(session, interaction.guild)
+      });
+    }
+
+    if (interaction.isButton()) {
+      const [prefix, action, sessionId] = interaction.customId.split(':');
+      if (prefix !== 'mbtn') return;
+
+      const session = sessions.get(sessionId);
+      if (!session) {
+        return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
+      }
+
+      if (action === 'search') {
+        const modal = new ModalBuilder()
+          .setCustomId(`mmodal:${sessionId}`)
+          .setTitle('فلترة أعضاء الروم');
+
+        const input = new TextInputBuilder()
+          .setCustomId('query')
+          .setLabel('اكتب جزءاً من الاسم أو الكلان (مثل cb)')
+          .setStyle(TextInputStyle.Short)
+          .setRequired(false)
+          .setValue(session.filterQuery || '');
+
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal);
+      }
+
+      if (action === 'reset') {
+        session.filterQuery = '';
+        session.page = 0;
+      } else if (action === 'prev') {
+        session.page = Math.max(0, session.page - 1);
+      } else if (action === 'next') {
+        session.page += 1;
+      } else if (action === 'selpage') {
+        const filtered = getFilteredMembers(session, interaction.guild);
+        const start = session.page * PAGE_SIZE;
+        for (const m of filtered.slice(start, start + PAGE_SIZE)) {
+          session.selectedIds.add(m.id);
+        }
+      } else if (action === 'clear') {
+        session.selectedIds.clear();
+      } else if (action === 'refresh') {
+        await interaction.guild.members.fetch().catch(() => null);
+      } else if (action === 'exec') {
+        if (!session.targetRoomId) {
+          return interaction.reply({ content: '❌ اختر روم الوجهة أولاً.', flags: EPHEMERAL_FLAG });
+        }
+
+        await interaction.deferUpdate();
+        const totalCount = session.selectedIds.size;
+        let moved = 0;
+        const movedNames = [];
+
+        for (const userId of [...session.selectedIds]) {
+          const member = await interaction.guild.members.fetch(userId).catch(() => null);
+          if (!member?.voice?.channelId) continue;
+          const ok = await member.voice
+            .setChannel(session.targetRoomId)
+            .then(() => true)
+            .catch(() => false);
+          if (ok) {
+            moved++;
+            movedNames.push(`<@${userId}>`);
+            session.selectedIds.delete(userId);
+          }
+        }
+
+        await sendMoveLog(interaction.guild, {
+          executorId: interaction.user.id,
+          sourceLabel: getSourceLabel(session.sourceChannelId),
+          targetLabel: getTargetLabel(interaction.guild, session.targetRoomId),
+          movedCount: moved,
+          totalCount,
+          movedNames
+        });
+
+        await interaction.editReply({
+          embeds: [buildMoveEmbed(session, interaction.guild)],
+          components: buildMoveComponents(session, interaction.guild)
+        });
+        await interaction
+          .followUp({ content: `✅ تم نقل ${moved} عضو بنجاح.`, flags: EPHEMERAL_FLAG })
+          .catch(() => {});
+        return;
+      }
+
+      return interaction.update({
+        embeds: [buildMoveEmbed(session, interaction.guild)],
+        components: buildMoveComponents(session, interaction.guild)
+      });
+    }
+
+    if (interaction.isModalSubmit()) {
+      const [prefix, sessionId] = interaction.customId.split(':');
+      if (prefix !== 'mmodal') return;
+
+      const session = sessions.get(sessionId);
+      if (!session) {
+        return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
+      }
+
+      session.filterQuery = interaction.fields.getTextInputValue('query').trim();
+      session.page = 0;
+
+      return interaction.update({
+        embeds: [buildMoveEmbed(session, interaction.guild)],
+        components: buildMoveComponents(session, interaction.guild)
+      });
+    }
+  });
+}
+
+module.exports = { initMoveSystem };
