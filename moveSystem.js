@@ -14,7 +14,7 @@ const LOG_CHANNEL_ID = '1472196702331998208'; // لوق السحب
 
 const PAGE_SIZE = 25;
 
-// ضع آيديات رومات Tim 1 إلى Tim 8 هنا
+// ضع آيديات رومات Tim 1 إلى Tim 10 هنا
 const TARGET_VOICE_ROOMS = [
   { label: 'Tim 1', id: '1359280052109443173' },
   { label: 'Tim 2', id: '1359280380599079022' },
@@ -23,7 +23,9 @@ const TARGET_VOICE_ROOMS = [
   { label: 'Tim 5', id: '1359280772707651684' },
   { label: 'Tim 6', id: '1359280733650288723' },
   { label: 'Tim 7', id: '1494687589616320654' },
-  { label: 'Tim 8', id: '1494687636273762546' }
+  { label: 'Tim 8', id: '1494687636273762546' },
+  { label: 'Tim 9', id: '1565207342713143337' },
+  { label: 'Tim 10', id: '1565207398355042416' }
 ];
 
 const sessions = new Map();
