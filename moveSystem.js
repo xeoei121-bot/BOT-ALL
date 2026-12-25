@@ -14,7 +14,7 @@ const EPHEMERAL_FLAG = 64;
 const PAGE_SIZE = 25;
 
 // ضع آيدي روم التقسيمة الثابت هنا (اتركه '' لو تبغاه يعتمد على رومك الحالي)
-const DIVISION_VOICE_CHANNEL_ID = '1359226687216418856';
+const DIVISION_VOICE_CHANNEL_ID = '1495462892026200104';
 
 // ضع آيديات رومات Tim 1 إلى Tim 10 هنا
 const TARGET_VOICE_ROOMS = [
