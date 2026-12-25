@@ -222,6 +222,8 @@ function initRecordPanelSystem(client) {
           return interaction.reply({ content: '❌ تعذر الوصول للروم الصوتي.', flags: EPHEMERAL_FLAG });
         }
 
+        await interaction.deferUpdate();
+
         if (state.connection) {
           try { state.connection.destroy(); } catch {}
           state.connection = null;
@@ -245,10 +247,11 @@ function initRecordPanelSystem(client) {
           try { connection.destroy(); } catch {}
           state.isConnected = false;
           state.connection = null;
-          return interaction.reply({
+          await interaction.followUp({
             content: '❌ فشل إكمال الاتصال بالروم الصوتي (تأكد من GuildVoiceStates وصلاحيات Connect/View Channel).',
             flags: EPHEMERAL_FLAG
-          });
+          }).catch(() => {});
+          return;
         }
 
         state.connection = connection;
@@ -256,7 +259,7 @@ function initRecordPanelSystem(client) {
         attachReceiver();
         state.isConnected = true;
 
-        await interaction.update({ embeds: [buildPanelEmbed(state)], components: buildPanelRows(state) });
+        await interaction.editReply({ embeds: [buildPanelEmbed(state)], components: buildPanelRows(state) });
         return;
       }
 
