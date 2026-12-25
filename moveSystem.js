@@ -60,6 +60,10 @@ function buildMovePanel(session) {
   const start = session.page * PAGE_SIZE;
   const pageMembers = session.members.slice(start, start + PAGE_SIZE);
 
+  const selectedNames = Array.from(session.selectedIds)
+    .slice(0, 15)
+    .map((id) => `<@${id}>`);
+
   const embed = new EmbedBuilder()
     .setColor(0x2b2d31)
     .setTitle('نقل أعضاء التقسيمة الصوتي')
@@ -67,6 +71,7 @@ function buildMovePanel(session) {
       [
         `العدد الحالي في الروم: **${totalMembers}**`,
         `المحددون حالياً: **${session.selectedIds.size}**`,
+        selectedNames.length ? `الأسماء المحددة: ${selectedNames.join('، ')}` : 'لم يتم تحديد أعضاء بعد.',
         `الصفحة: **${session.page + 1} / ${totalPages}**`
       ].join('\n')
     )
@@ -77,7 +82,7 @@ function buildMovePanel(session) {
   if (pageMembers.length > 0) {
     const selectMenu = new StringSelectMenuBuilder()
       .setCustomId(`move_select_${session.id}`)
-      .setPlaceholder('اختر الأعضاء (الاسم الظاهر في السيرفر)')
+      .setPlaceholder('اختر لاعب أو أكثر (2، 3، 4 أو أي عدد)')
       .setMinValues(1)
       .setMaxValues(pageMembers.length)
       .addOptions(
@@ -103,17 +108,30 @@ function buildMovePanel(session) {
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(session.page >= totalPages - 1),
     new ButtonBuilder()
+      .setCustomId(`move_all_${session.id}`)
+      .setLabel('تحديد الصفحة')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(pageMembers.length === 0),
+    new ButtonBuilder()
+      .setCustomId(`move_clear_${session.id}`)
+      .setLabel('إلغاء التحديد')
+      .setStyle(ButtonStyle.Danger)
+      .setDisabled(session.selectedIds.size === 0)
+  );
+
+  const actionRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
       .setCustomId(`move_refresh_${session.id}`)
       .setLabel('تحديث الأسماء')
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
       .setCustomId(`move_confirm_${session.id}`)
-      .setLabel('تأكيد الاختيار')
+      .setLabel(`نقل المحددين (${session.selectedIds.size})`)
       .setStyle(ButtonStyle.Success)
       .setDisabled(session.selectedIds.size === 0)
   );
 
-  components.push(navRow);
+  components.push(navRow, actionRow);
 
   return { embeds: [embed], components };
 }
@@ -122,12 +140,16 @@ function buildTargetRoomPanel(session) {
   const embed = new EmbedBuilder()
     .setColor(0x2b2d31)
     .setTitle('اختيار روم النقل الصوتي')
-    .setDescription(`تم تحديد **${session.selectedIds.size}** عضو. اختر الروم الهدف لنقلهم:`)
+    .setDescription(
+      `تم تحديد **${session.selectedIds.size}** عضو. اختر روم واحد من **Tim 1 - Tim 8** لنقلهم جميعاً:`
+    )
     .setTimestamp();
 
   const roomMenu = new StringSelectMenuBuilder()
     .setCustomId(`move_target_${session.id}`)
     .setPlaceholder('اختر روم Tim 1 - Tim 8')
+    .setMinValues(1)
+    .setMaxValues(1)
     .addOptions(
       TARGET_VOICE_ROOMS.map((room) => ({
         label: room.label,
@@ -203,6 +225,22 @@ function initMoveSystem(client) {
         session.selectedIds.add(id);
       }
 
+      return interaction.update(buildMovePanel(session));
+    }
+
+    if (action === 'all') {
+      const pageMembers = session.members.slice(
+        session.page * PAGE_SIZE,
+        (session.page + 1) * PAGE_SIZE
+      );
+      for (const m of pageMembers) {
+        session.selectedIds.add(m.id);
+      }
+      return interaction.update(buildMovePanel(session));
+    }
+
+    if (action === 'clear') {
+      session.selectedIds.clear();
       return interaction.update(buildMovePanel(session));
     }
 
