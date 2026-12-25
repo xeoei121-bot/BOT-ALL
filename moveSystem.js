@@ -51,7 +51,7 @@ async function sendMoveLog(client, payload) {
           inline: false
         }
       )
-      .setFooter({ text: 'Division Stars • Move System' })
+      .setFooter({ text: '39F' })
       .setTimestamp();
 
     await logChannel.send({ embeds: [embed] });
