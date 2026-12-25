@@ -26,6 +26,8 @@ const CONFIG = {
   TEMP_DIR: path.join(__dirname, 'recordings_tmp')
 };
 
+const EPHEMERAL_FLAG = 64;
+
 async function resolveGuildMember(interaction) {
   if (interaction.member?.roles?.cache) return interaction.member;
   if (!interaction.guild) return null;
@@ -54,7 +56,9 @@ function runFfmpeg(args) {
 
 function buildPanelEmbed(state) {
   const speakersCount = state.currentSession ? state.currentSession.streams.size : 0;
-  const voiceDisplay = state.targetVoiceChannelId ? `<#${state.targetVoiceChannelId}>` : 'ادخل روم صوتي ثم اكتب الأمر';
+  const voiceDisplay = state.targetVoiceChannelId
+    ? `<#${state.targetVoiceChannelId}>`
+    : 'ادخل روم صوتي ثم اكتب الأمر';
 
   return new EmbedBuilder()
     .setTitle('🎙️ لوحة تحكم التسجيل الصوتي')
@@ -114,7 +118,7 @@ function buildPanelRows(state) {
 function closeSessionStreams(session) {
   if (!session?.streams) return;
   for (const [, entry] of session.streams) {
-    entry.writeStream?.end?.();
+    try { entry.writeStream?.end?.(); } catch {}
   }
 }
 
@@ -195,7 +199,7 @@ function initRecordPanelSystem(client) {
 
     const member = await resolveGuildMember(interaction);
     if (!hasStaffPermission(member)) {
-      return interaction.reply({ content: '❌ ليس لديك صلاحية.', ephemeral: true });
+      return interaction.reply({ content: '❌ ليس لديك صلاحية.', flags: EPHEMERAL_FLAG });
     }
 
     const guild = interaction.guild;
@@ -209,16 +213,21 @@ function initRecordPanelSystem(client) {
         if (!voiceChannelId) {
           return interaction.reply({
             content: '❌ لازم تكون داخل روم صوتي أولاً عشان أدخله معك.',
-            ephemeral: true
+            flags: EPHEMERAL_FLAG
           });
         }
 
         const vc = await guild.channels.fetch(voiceChannelId).catch(() => null);
         if (!vc || !vc.isVoiceBased()) {
-          return interaction.reply({ content: '❌ تعذر الوصول للروم الصوتي.', ephemeral: true });
+          return interaction.reply({ content: '❌ تعذر الوصول للروم الصوتي.', flags: EPHEMERAL_FLAG });
         }
 
-        state.connection = joinVoiceChannel({
+        if (state.connection) {
+          try { state.connection.destroy(); } catch {}
+          state.connection = null;
+        }
+
+        const connection = joinVoiceChannel({
           channelId: vc.id,
           guildId: guild.id,
           adapterCreator: guild.voiceAdapterCreator,
@@ -226,7 +235,23 @@ function initRecordPanelSystem(client) {
           selfMute: true
         });
 
-        await entersState(state.connection, VoiceConnectionStatus.Ready, 15_000);
+        connection.on('stateChange', (oldState, newState) => {
+          console.log(`[voice] ${oldState.status} -> ${newState.status}`);
+        });
+
+        try {
+          await entersState(connection, VoiceConnectionStatus.Ready, 30_000);
+        } catch {
+          try { connection.destroy(); } catch {}
+          state.isConnected = false;
+          state.connection = null;
+          return interaction.reply({
+            content: '❌ فشل إكمال الاتصال بالروم الصوتي (تأكد من GuildVoiceStates وصلاحيات Connect/View Channel).',
+            flags: EPHEMERAL_FLAG
+          });
+        }
+
+        state.connection = connection;
         state.targetVoiceChannelId = vc.id;
         attachReceiver();
         state.isConnected = true;
@@ -237,7 +262,7 @@ function initRecordPanelSystem(client) {
 
       if (interaction.customId === 'rec_start') {
         if (!state.isConnected) {
-          return interaction.reply({ content: '❌ ادخل الروم أولاً.', ephemeral: true });
+          return interaction.reply({ content: '❌ ادخل الروم أولاً.', flags: EPHEMERAL_FLAG });
         }
         const id = `rec_${Date.now()}`;
         const dir = path.join(CONFIG.TEMP_DIR, id);
@@ -268,13 +293,13 @@ function initRecordPanelSystem(client) {
 
       if (interaction.customId === 'rec_save') {
         if (!state.currentSession) {
-          return interaction.reply({ content: '❌ لا يوجد تسجيل لحفظه.', ephemeral: true });
+          return interaction.reply({ content: '❌ لا يوجد تسجيل لحفظه.', flags: EPHEMERAL_FLAG });
         }
         await interaction.deferUpdate();
 
         const logChannel = await guild.channels.fetch(CONFIG.LOG_CHANNEL_ID).catch(() => null);
         if (!logChannel || !logChannel.isTextBased()) {
-          return interaction.followUp({ content: '❌ LOG_CHANNEL_ID غير صحيح.', ephemeral: true });
+          return interaction.followUp({ content: '❌ LOG_CHANNEL_ID غير صحيح.', flags: EPHEMERAL_FLAG });
         }
 
         const session = state.currentSession;
@@ -303,7 +328,13 @@ function initRecordPanelSystem(client) {
           const mixedOgg = path.join(session.dir, `${session.id}_combined.ogg`);
           const inputs = oggPaths.flatMap((p) => ['-i', p]);
           const filter = `${oggPaths.map((_, i) => `[${i}:a]`).join('')}amix=inputs=${oggPaths.length}:duration=longest[aout]`;
-          await runFfmpeg([...inputs, '-filter_complex', filter, '-map', '[aout]', '-c:a', 'libopus', '-b:a', '64k', mixedOgg]);
+          await runFfmpeg([
+            ...inputs,
+            '-filter_complex', filter,
+            '-map', '[aout]',
+            '-c:a', 'libopus', '-b:a', '64k',
+            mixedOgg
+          ]);
           files.unshift({ attachment: mixedOgg, name: `${session.id}_combined.ogg` });
         }
 
@@ -327,7 +358,7 @@ function initRecordPanelSystem(client) {
         await fs.remove(session.dir).catch(() => {});
         state.currentSession = null;
         if (state.connection) {
-          state.connection.destroy();
+          try { state.connection.destroy(); } catch {}
           state.connection = null;
         }
         state.isConnected = false;
@@ -351,9 +382,9 @@ function initRecordPanelSystem(client) {
       console.error('[recordPanelSystem] error:', err);
       const msg = `⚠️ فشل التنفيذ: ${err.message}`;
       if (interaction.deferred || interaction.replied) {
-        await interaction.followUp({ content: msg, ephemeral: true }).catch(() => {});
+        await interaction.followUp({ content: msg, flags: EPHEMERAL_FLAG }).catch(() => {});
       } else {
-        await interaction.reply({ content: msg, ephemeral: true }).catch(() => {});
+        await interaction.reply({ content: msg, flags: EPHEMERAL_FLAG }).catch(() => {});
       }
     }
   });
