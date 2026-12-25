@@ -1,0 +1,289 @@
+const {
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  StringSelectMenuBuilder,
+  EmbedBuilder,
+  MessageFlags
+} = require('discord.js');
+
+const MOVE_COMMAND_CHANNEL_ID = '1495466678136606942';
+const MOVE_ROLE_ID = '1495462892026200104';
+const DIVISION_VOICE_ID = '1359226687216418856';
+const LOG_CHANNEL_ID = '1569806154098409512';
+
+const PAGE_SIZE = 25;
+
+// ضع آيديات رومات Tim 1 إلى Tim 8 هنا
+const TARGET_VOICE_ROOMS = [
+  { label: 'Tim 1', id: '1494687636273762546' },
+  { label: 'Tim 2', id: '1565207342713143337' },
+  { label: 'Tim 3', id: 'PUT_TIM_3_ID_HERE' },
+  { label: 'Tim 4', id: 'PUT_TIM_4_ID_HERE' },
+  { label: 'Tim 5', id: 'PUT_TIM_5_ID_HERE' },
+  { label: 'Tim 6', id: 'PUT_TIM_6_ID_HERE' },
+  { label: 'Tim 7', id: 'PUT_TIM_7_ID_HERE' },
+  { label: 'Tim 8', id: 'PUT_TIM_8_ID_HERE' }
+];
+
+const sessions = new Map();
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function sendLog(client, text) {
+  try {
+    const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
+    if (logChannel && logChannel.isTextBased()) {
+      await logChannel.send(text);
+    }
+  } catch (err) {
+    console.error('[moveSystem] Log error:', err.message);
+  }
+}
+
+async function getDivisionMembers(guild) {
+  const voiceChannel = await guild.channels.fetch(DIVISION_VOICE_ID).catch(() => null);
+  if (!voiceChannel || !voiceChannel.isVoiceBased()) return [];
+
+  return Array.from(voiceChannel.members.values()).sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, 'ar')
+  );
+}
+
+function buildMovePanel(session) {
+  const totalMembers = session.members.length;
+  const totalPages = Math.max(1, Math.ceil(totalMembers / PAGE_SIZE));
+  session.page = Math.max(0, Math.min(session.page, totalPages - 1));
+
+  const start = session.page * PAGE_SIZE;
+  const pageMembers = session.members.slice(start, start + PAGE_SIZE);
+
+  const embed = new EmbedBuilder()
+    .setColor(0x2b2d31)
+    .setTitle('نقل أعضاء التقسيمة الصوتي')
+    .setDescription(
+      [
+        `العدد الحالي في الروم: **${totalMembers}**`,
+        `المحددون حالياً: **${session.selectedIds.size}**`,
+        `الصفحة: **${session.page + 1} / ${totalPages}**`
+      ].join('\n')
+    )
+    .setTimestamp();
+
+  const components = [];
+
+  if (pageMembers.length > 0) {
+    const selectMenu = new StringSelectMenuBuilder()
+      .setCustomId(`move_select_${session.id}`)
+      .setPlaceholder('اختر الأعضاء (الاسم الظاهر في السيرفر)')
+      .setMinValues(1)
+      .setMaxValues(pageMembers.length)
+      .addOptions(
+        pageMembers.map((member) => ({
+          label: member.displayName.slice(0, 100),
+          value: member.id,
+          default: session.selectedIds.has(member.id)
+        }))
+      );
+
+    components.push(new ActionRowBuilder().addComponents(selectMenu));
+  }
+
+  const navRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`move_prev_${session.id}`)
+      .setLabel('السابق')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(session.page === 0),
+    new ButtonBuilder()
+      .setCustomId(`move_next_${session.id}`)
+      .setLabel('التالي')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(session.page >= totalPages - 1),
+    new ButtonBuilder()
+      .setCustomId(`move_refresh_${session.id}`)
+      .setLabel('تحديث الأسماء')
+      .setStyle(ButtonStyle.Primary),
+    new ButtonBuilder()
+      .setCustomId(`move_confirm_${session.id}`)
+      .setLabel('تأكيد الاختيار')
+      .setStyle(ButtonStyle.Success)
+      .setDisabled(session.selectedIds.size === 0)
+  );
+
+  components.push(navRow);
+
+  return { embeds: [embed], components };
+}
+
+function buildTargetRoomPanel(session) {
+  const embed = new EmbedBuilder()
+    .setColor(0x2b2d31)
+    .setTitle('اختيار روم النقل الصوتي')
+    .setDescription(`تم تحديد **${session.selectedIds.size}** عضو. اختر الروم الهدف لنقلهم:`)
+    .setTimestamp();
+
+  const roomMenu = new StringSelectMenuBuilder()
+    .setCustomId(`move_target_${session.id}`)
+    .setPlaceholder('اختر روم Tim 1 - Tim 8')
+    .addOptions(
+      TARGET_VOICE_ROOMS.map((room) => ({
+        label: room.label,
+        value: room.id
+      }))
+    );
+
+  return {
+    embeds: [embed],
+    components: [new ActionRowBuilder().addComponents(roomMenu)]
+  };
+}
+
+function initMoveSystem(client) {
+  client.on('messageCreate', async (message) => {
+    if (message.author.bot || !message.guild) return;
+    if (message.channel.id !== MOVE_COMMAND_CHANNEL_ID) return;
+    if (!message.member?.roles?.cache?.has(MOVE_ROLE_ID)) return;
+
+    if (message.content.trim().toLowerCase() === '!move') {
+      const members = await getDivisionMembers(message.guild);
+      const sessionId = `${message.author.id}_${Date.now()}`;
+
+      const session = {
+        id: sessionId,
+        ownerId: message.author.id,
+        guildId: message.guild.id,
+        page: 0,
+        members,
+        selectedIds: new Set()
+      };
+
+      sessions.set(sessionId, session);
+      await message.reply(buildMovePanel(session));
+    }
+  });
+
+  client.on('interactionCreate', async (interaction) => {
+    if (!interaction.isStringSelectMenu() && !interaction.isButton()) return;
+
+    const parts = interaction.customId.split('_');
+    if (parts[0] !== 'move') return;
+
+    const action = parts[1];
+    const sessionId = parts.slice(2).join('_');
+    const session = sessions.get(sessionId);
+
+    if (!session) {
+      return interaction.reply({
+        content: 'انتهت الجلسة، أعد كتابة `!move`.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (interaction.user.id !== session.ownerId) {
+      return interaction.reply({
+        content: 'هذه القائمة خاصة بمن فتح الأمر.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (action === 'select') {
+      const currentPageIds = new Set(
+        session.members
+          .slice(session.page * PAGE_SIZE, (session.page + 1) * PAGE_SIZE)
+          .map((m) => m.id)
+      );
+
+      for (const id of currentPageIds) {
+        session.selectedIds.delete(id);
+      }
+      for (const id of interaction.values) {
+        session.selectedIds.add(id);
+      }
+
+      return interaction.update(buildMovePanel(session));
+    }
+
+    if (action === 'prev') {
+      session.page = Math.max(0, session.page - 1);
+      return interaction.update(buildMovePanel(session));
+    }
+
+    if (action === 'next') {
+      const totalPages = Math.max(1, Math.ceil(session.members.length / PAGE_SIZE));
+      session.page = Math.min(totalPages - 1, session.page + 1);
+      return interaction.update(buildMovePanel(session));
+    }
+
+    if (action === 'refresh') {
+      session.members = await getDivisionMembers(interaction.guild);
+      const activeIds = new Set(session.members.map((m) => m.id));
+      for (const id of Array.from(session.selectedIds)) {
+        if (!activeIds.has(id)) session.selectedIds.delete(id);
+      }
+      return interaction.update(buildMovePanel(session));
+    }
+
+    if (action === 'confirm') {
+      return interaction.update(buildTargetRoomPanel(session));
+    }
+
+    if (action === 'target') {
+      const targetChannelId = interaction.values[0];
+      if (!targetChannelId || targetChannelId.startsWith('PUT_TIM_')) {
+        return interaction.reply({
+          content: 'لم يتم ضبط آيدي هذا الروم بعد في `TARGET_VOICE_ROOMS`.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      await interaction.deferUpdate();
+
+      const targetChannel = await interaction.guild.channels.fetch(targetChannelId).catch(() => null);
+      if (!targetChannel || !targetChannel.isVoiceBased()) {
+        return interaction.followUp({
+          content: 'الروم الصوتي الهدف غير صالح.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const movedNames = [];
+      let movedCount = 0;
+
+      for (const userId of Array.from(session.selectedIds)) {
+        const member = await interaction.guild.members.fetch(userId).catch(() => null);
+        if (member && member.voice?.channelId) {
+          try {
+            await member.voice.setChannel(targetChannel);
+            movedCount++;
+            movedNames.push(`<@${member.id}>`);
+            await sleep(250);
+          } catch (err) {
+            console.error(`[moveSystem] Failed moving ${userId}:`, err.message);
+          }
+        }
+      }
+
+      session.selectedIds.clear();
+      session.members = await getDivisionMembers(interaction.guild);
+      session.page = 0;
+
+      await interaction.editReply(buildMovePanel(session));
+      await interaction.followUp({
+        content: `تم نقل **${movedCount}** عضو إلى **${targetChannel.name}**.`,
+        flags: MessageFlags.Ephemeral
+      });
+
+      if (movedNames.length) {
+        await sendLog(
+          client,
+          `🔊 لوج السحب: <@${interaction.user.id}> سحب ${movedNames.join('، ')} إلى **${targetChannel.name}**.`
+        );
+      }
+    }
+  });
+}
+
+module.exports = { initMoveSystem };
