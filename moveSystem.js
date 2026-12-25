@@ -10,7 +10,7 @@ const {
 const MOVE_COMMAND_CHANNEL_ID = '1495466678136606942';
 const MOVE_ROLE_ID = '1495462892026200104';
 const DIVISION_VOICE_ID = '1359226687216418856';
-const LOG_CHANNEL_ID = '1569806154098409512';
+const LOG_CHANNEL_ID = '1472196702331998208'; // لوق السحب
 
 const PAGE_SIZE = 25;
 
@@ -32,12 +32,29 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function sendLog(client, text) {
+async function sendMoveLog(client, payload) {
   try {
     const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
-    if (logChannel && logChannel.isTextBased()) {
-      await logChannel.send(text);
-    }
+    if (!logChannel || !logChannel.isTextBased()) return;
+
+    const embed = new EmbedBuilder()
+      .setColor(0x2b2d31)
+      .setTitle('🔊 لوق سحب ونقل الأعضاء')
+      .addFields(
+        { name: 'المنفّذ', value: `<@${payload.executorId}>`, inline: true },
+        { name: 'العدد المنقول', value: `${payload.movedCount}`, inline: true },
+        { name: 'الروم المنقول له', value: `**${payload.targetName}**`, inline: true },
+        { name: 'الروم المصدر', value: `<#${DIVISION_VOICE_ID}>`, inline: true },
+        {
+          name: 'الأعضاء المنقولون',
+          value: payload.movedMentions.length ? payload.movedMentions.join('، ').slice(0, 1024) : 'لا يوجد',
+          inline: false
+        }
+      )
+      .setFooter({ text: 'Division Stars • Move System' })
+      .setTimestamp();
+
+    await logChannel.send({ embeds: [embed] });
   } catch (err) {
     console.error('[moveSystem] Log error:', err.message);
   }
@@ -82,7 +99,7 @@ function buildMovePanel(session) {
   if (pageMembers.length > 0) {
     const selectMenu = new StringSelectMenuBuilder()
       .setCustomId(`move_select_${session.id}`)
-      .setPlaceholder('اختر لاعب أو أكثر (2، 3، 4 أو أي عدد)')
+      .setPlaceholder('اختر لاعب أو أكثر')
       .setMinValues(1)
       .setMaxValues(pageMembers.length)
       .addOptions(
@@ -315,10 +332,12 @@ function initMoveSystem(client) {
       });
 
       if (movedNames.length) {
-        await sendLog(
-          client,
-          `🔊 لوج السحب: <@${interaction.user.id}> سحب ${movedNames.join('، ')} إلى **${targetChannel.name}**.`
-        );
+        await sendMoveLog(client, {
+          executorId: interaction.user.id,
+          movedCount,
+          targetName: targetChannel.name,
+          movedMentions: movedNames
+        });
       }
     }
   });
