@@ -20,9 +20,8 @@ const prism = require('prism-media');
 // ⚙️ إعدادات التسجيل (عدّلها)
 // =========================
 const CONFIG = {
-  VOICE_CHANNEL_ID: 'PUT_VOICE_CHANNEL_ID_HERE', // آيدي الروم الصوتي
-  LOG_CHANNEL_ID: '1569806154098409512',         // آيدي روم اللوج
-  STAFF_ROLE_ID: 'PUT_STAFF_ROLE_ID_HERE',       // آيدي رتبة الإدارة
+  LOG_CHANNEL_ID: '1495466678136606942',   // آيدي روم اللوج
+  STAFF_ROLE_ID: '1495462892026200104', // آيدي رتبة الإدارة
   TEMP_DIR: path.join(__dirname, 'recordings_tmp')
 };
 
@@ -48,11 +47,13 @@ function runFfmpeg(args) {
 
 function buildPanelEmbed(state) {
   const speakersCount = state.currentSession ? state.currentSession.streams.size : 0;
+  const voiceDisplay = state.targetVoiceChannelId ? `<#${state.targetVoiceChannelId}>` : 'ادخل روم صوتي ثم اكتب الأمر';
+
   return new EmbedBuilder()
     .setTitle('🎙️ لوحة تحكم التسجيل الصوتي')
     .setColor(state.isRecording ? 0xE74C3C : state.isConnected ? 0x2ECC71 : 0x5865F2)
     .addFields(
-      { name: 'الروم الصوتي', value: `<#${CONFIG.VOICE_CHANNEL_ID}>`, inline: true },
+      { name: 'الروم الصوتي', value: voiceDisplay, inline: true },
       { name: 'روم اللوج', value: `<#${CONFIG.LOG_CHANNEL_ID}>`, inline: true },
       {
         name: 'الحالة',
@@ -110,6 +111,7 @@ function initRecordPanelSystem(client) {
     isConnected: false,
     isRecording: false,
     connection: null,
+    targetVoiceChannelId: null,
     currentSession: null
   };
 
@@ -153,6 +155,12 @@ function initRecordPanelSystem(client) {
       if (!hasStaffPermission(message.member)) {
         return message.reply({ content: '❌ هذا الأمر للإدارة فقط.' }).catch(() => {});
       }
+
+      const memberVoiceId = message.member?.voice?.channelId || null;
+      if (!state.isConnected && memberVoiceId) {
+        state.targetVoiceChannelId = memberVoiceId;
+      }
+
       await message.channel.send({
         embeds: [buildPanelEmbed(state)],
         components: buildPanelRows(state)
@@ -171,9 +179,19 @@ function initRecordPanelSystem(client) {
 
     try {
       if (interaction.customId === 'rec_join') {
-        const vc = await guild.channels.fetch(CONFIG.VOICE_CHANNEL_ID).catch(() => null);
+        const memberVoiceChannel = interaction.member?.voice?.channel;
+        const voiceChannelId = memberVoiceChannel?.id || state.targetVoiceChannelId;
+
+        if (!voiceChannelId) {
+          return interaction.reply({
+            content: '❌ لازم تكون داخل روم صوتي أولاً عشان أدخله معك.',
+            ephemeral: true
+          });
+        }
+
+        const vc = await guild.channels.fetch(voiceChannelId).catch(() => null);
         if (!vc || !vc.isVoiceBased()) {
-          return interaction.reply({ content: '❌ VOICE_CHANNEL_ID غير صحيح.', ephemeral: true });
+          return interaction.reply({ content: '❌ تعذر الوصول للروم الصوتي.', ephemeral: true });
         }
 
         state.connection = joinVoiceChannel({
@@ -185,8 +203,10 @@ function initRecordPanelSystem(client) {
         });
 
         await entersState(state.connection, VoiceConnectionStatus.Ready, 15_000);
+        state.targetVoiceChannelId = vc.id;
         attachReceiver();
         state.isConnected = true;
+
         await interaction.update({ embeds: [buildPanelEmbed(state)], components: buildPanelRows(state) });
         return;
       }
@@ -201,6 +221,7 @@ function initRecordPanelSystem(client) {
         state.currentSession = {
           id,
           dir,
+          channelId: state.targetVoiceChannelId,
           startedAt: new Date().toISOString(),
           endedAt: null,
           streams: new Map()
@@ -262,12 +283,13 @@ function initRecordPanelSystem(client) {
           files.unshift({ attachment: mixedOgg, name: `${session.id}_combined.ogg` });
         }
 
+        const recordedChannelMention = session.channelId ? `<#${session.channelId}>` : 'غير محدد';
         const embed = new EmbedBuilder()
           .setTitle('🎧 تسجيل صوتي محفوظ')
           .setColor(0x2ECC71)
           .addFields(
             { name: 'المعرّف', value: `\`${session.id}\``, inline: true },
-            { name: 'الروم', value: `<#${CONFIG.VOICE_CHANNEL_ID}>`, inline: true },
+            { name: 'الروم', value: recordedChannelMention, inline: true },
             { name: 'عدد الملفات', value: `${files.length}`, inline: true }
           )
           .setTimestamp();
@@ -286,6 +308,7 @@ function initRecordPanelSystem(client) {
         }
         state.isConnected = false;
         state.isRecording = false;
+        state.targetVoiceChannelId = null;
 
         await interaction.editReply({ embeds: [buildPanelEmbed(state)], components: buildPanelRows(state) });
         return;
