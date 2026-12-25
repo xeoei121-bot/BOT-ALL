@@ -1,253 +1,377 @@
-const fs = require('fs-extra');
-const path = require('path');
-const { EmbedBuilder } = require('discord.js');
+const fs = require("fs-extra");
+const path = require("path");
+const { EmbedBuilder } = require("discord.js");
 
-const STATS_ROLE_ID = '1490133596709584976';
-const RESULTS_CHANNEL_ID = '1359414548184043570';
-const ANNOUNCE_CHANNEL_ID = '1487129504857067530';
-const LOG_CHANNEL_ID = '1569806154098409512';
-const MAX_ROUNDS = 10;
+const STATS_ROLE_ID = "1490133596709584976";
+const CHANNEL_ID = "1359414548184043570"; // روم النتائج
+const ANNOUNCE_CHANNEL = "1487129504857067530"; // روم التتويج
+const LOG_CHANNEL_ID = "1569806154098409512"; // لوق فرز النتائج
 
-const WINS_FILE = path.join(__dirname, 'wins.json');
+const WINS_FILE = path.join(__dirname, "wins.json");
+const TOTAL_WINS_FILE = path.join(__dirname, "totalWins.json");
+const DIVISION_FILE = path.join(__dirname, "division.json");
+const STATE_FILE = path.join(__dirname, "winsState.json");
 
-// 25 رسالة تتويج عشوائية — كل رسالة تحتوي على @everyone ومنشن الفائز
-const CROWN_MESSAGES = [
-  (name, id) => `@everyone\n👑 كابيتانو التقسيمات: **${name}** <@${id}>\nحضر بثبات وحسم المواجهات بانتصارات متتالية تؤكد أحقيته بالصدارة وتضعه في مقدمة الترتيب عن جدارة واستحقاق.`,
-  (name, id) => `@everyone\n🏆 مبروك التتويج للكابيتانو **${name}** <@${id}>\nفرض حضوره منذ البداية وأثبت بالأرقام أنه الأجدر باللقب بعدما جمع التفوق والانضباط في كل جولة.`,
-  (name, id) => `@everyone\n🔥 كابيتانو الجولة: **${name}** <@${id}>\nترجم الخبرة إلى نتائج واضحة وأنهى المنافسات متصدراً المشهد بروح عالية واستحقاق كامل.`,
-  (name, id) => `@everyone\n⚡ الصدارة للكابيتانو **${name}** <@${id}>\nلم يترك مجالاً للشك بعدما حسم القمم الواحد تلو الآخر ليعتلي الصدارة ويستلم اللقب عن جدارة.`,
-  (name, id) => `@everyone\n🎯 تتويج مستحق للكابيتانو **${name}** <@${id}>\nأدار المواجهات بذكاء وثبات حتى استحق المركز الأول وتوج نفسه بطلاً للتقسيمات بكل اقتدار.`,
-  (name, id) => `@everyone\n🏅 قمة الترتيب: **${name}** <@${id}>\nأداء ثابت لا يعرف التراجع جعل اسمه يتصدر الجميع بعد 10 تقسيمات حماسية.`,
-  (name, id) => `@everyone\n🌟 ألف مبروك **${name}** <@${id}>\nأثبت أن الحسم الحقيقي داخل الميدان وأنهى السلسلة في المركز الأول بجدارة.`,
-  (name, id) => `@everyone\n💎 نجم الكابيتانو: **${name}** <@${id}>\nتألق في أصعب اللحظات وفرض كلمته حتى خطف الصدارة عن باقي المنافسين.`,
-  (name, id) => `@everyone\n🚀 انتصار مستحق لـ **${name}** <@${id}>\nجمع بين السرعة والانضباط ليحصد اللقب بعد منافسة قوية حتى النفس الأخير.`,
-  (name, id) => `@everyone\n⚔️ حسم اللقب **${name}** <@${id}>\nكل جولة كانت شاهداً على تفوقه حتى اعتلى القمة رسمياً.`,
-  (name, id) => `@everyone\n🛡️ ملك الصدارة: **${name}** <@${id}>\nدفاع وهجوم متكاملان قاداها نحو المركز الأول بكل ثقة.`,
-  (name, id) => `@everyone\n✨ تتويج رسمي لـ **${name}** <@${id}>\nلا يكتفي بالحضور بل يفرض السيطرة ويحسم الترتيب لصالحه.`,
-  (name, id) => `@everyone\n🎖️ الفائز باللقب: **${name}** <@${id}>\nأرقام تتحدث عن نفسها ونتيجة تعكس تعباً وجهداً طوال التقسيمات.`,
-  (name, id) => `@everyone\n🔱 عاد وأخذ حقه **${name}** <@${id}>\nأقوى سلسلة انتصارات تضع البطل في مكانه الطبيعي بالصدارة.`,
-  (name, id) => `@everyone\n💥 سيطرة كاملة لـ **${name}** <@${id}>\nحسم المواجهات الكبرى واستحق أن يُرفع اسمه في مقدمة الجميع.`,
-  (name, id) => `@everyone\n🏆 بطل السلسلة: **${name}** <@${id}>\nثبات مذهل في النتائج جعل التتويج من نصيبه دون أي منازع.`,
-  (name, id) => `@everyone\n👑 اسم يستحق اللقب: **${name}** <@${id}>\nأنهى العشر تقسيمات متفوقاً على الجميع بأداء لا يُنسى.`,
-  (name, id) => `@everyone\n🔥 حكاية تفوق لـ **${name}** <@${id}>\nمن أول جولة حتى الأخيرة كان العنوان الأبرز في الترتيب.`,
-  (name, id) => `@everyone\n🌟 توجّه الميدان بـ **${name}** <@${id}>\nأصرار واضح ونفس طويل حسم الصدارة في النهاية.`,
-  (name, id) => `@everyone\n⚡ المركز الأول لـ **${name}** <@${id}>\nتفوّق مستحق بعد سلسلة قوية أثبت فيها أنه الرقم واحد.`,
-  (name, id) => `@everyone\n🎯 ختمها بذهب **${name}** <@${id}>\nأدار كل مواجهة بتركيز عالٍ حتى استحق التتويج الكامل.`,
-  (name, id) => `@everyone\n🏅 صدارة بجدارة لـ **${name}** <@${id}>\nلم يتنازل عن طموحه وحسم اللقب في نهاية المطاف.`,
-  (name, id) => `@everyone\n💎 بطل التحدي: **${name}** <@${id}>\nحضور طاغٍ ونتائج حاسمة وضعته في القمة.`,
-  (name, id) => `@everyone\n🚀 تتويج يليق بـ **${name}** <@${id}>\nأثبت أن الجدارة تُنتزع انتصاراً بعد انتصار.`,
-  (name, id) => `@everyone\n⚔️ ختام ذهبي لـ **${name}** <@${id}>\nمتصدر الترتيب عن استحقاق بعد جولات مليئة بالندية.`
+let wins = {};
+let totalWins = {};
+let divisionCount = 0;
+let leaderboardMessageId = null;
+
+// 🔥 رسائل اللقب
+const winnerMessages = [
+  `👑 {user}\n\nبعد منافسة قوية في تقسيمات تيتانيوم، يتمكن من حسم اللقب بعد أداء متكامل وثبات واضح طوال المواجهات.\n\nلم يكن هذا الفوز مجرد نتيجة، بل تأكيد جديد على قدرته في فرض السيطرة والتفوق أمام منافسين أقوياء.\n\nليواصل بذلك ترسيخ اسمه بين نخبة الكباتن في هذه المنافسة.\n\n@everyone`,
+  `👑 {user}\n\nفي أجواء مليئة بالتحدي، ينجح في الحفاظ على اللقب بعد سلسلة مباريات قوية ومليئة بالندية.\n\nقدم مستوى ثابت يعكس خبرته العالية وتحكمه الكامل في مجريات اللعب.\n\nليثبت أنه من الأسماء التي لا تتأثر بالضغط وتبقى دائمًا في القمة.\n\n@everyone`,
+  `👑 {user}\n\nيعود من جديد ليحسم اللقب بعد أداء احترافي وثقة واضحة في جميع الجولات.\n\nتعامل مع كل مواجهة بتركيز عالٍ ونجح في فرض أسلوبه الخاص.\n\nليؤكد أنه لاعب يصنع الفارق ويستحق هذا التتويج.\n\n@everyone`,
+  `👑 {user}\n\nبعد منافسة شرسة، يتمكن من خطف اللقب ويواصل كتابة اسمه في القمة.\n\nلم يمنح خصومه أي فرصة حقيقية للعودة وفرض سيطرته منذ البداية.\n\nليثبت أنه أحد أعمدة المنافسة في تقسيمات تيتانيوم.\n\n@everyone`,
+  `👑 {user}\n\nيحقق اللقب بعد سلسلة مواجهات قوية أظهر خلالها مستوى عالي من الاحترافية.\n\nنجح في التعامل مع الضغط وتحويله إلى تفوق داخل الملعب.\n\nليؤكد أنه من أخطر الكباتن في هذه البطولة.\n\n@everyone`,
+  `👑 {user}\n\nيحسم اللقب بعد أداء متوازن وثبات ملحوظ في جميع الجولات.\n\nقدم مباريات قوية تعكس خبرته الكبيرة وقدرته على إدارة المواجهات.\n\nليثبت أنه من الصفوة ويستحق القمة بجدارة.\n\n@everyone`,
+  `👑 {user}\n\nيتوج من جديد بعد أداء قوي وسيطرة واضحة على مجريات اللعب.\n\nنجح في التفوق على منافسين أقوياء بثقة عالية.\n\nليؤكد استمراريته في القمة دون أي تراجع.\n\n@everyone`,
+  `👑 {user}\n\nيخطف اللقب بعد سلسلة مباريات ناجحة وأداء ثابت من البداية للنهاية.\n\nتعامل مع جميع التحديات بذكاء وهدوء.\n\nليثبت أنه لاعب لا يكتفي بالفوز بل يصنع الهيمنة.\n\n@everyone`,
+  `👑 {user}\n\nيفرض نفسه في الصدارة ويحسم اللقب بعد أداء متكامل في جميع المواجهات.\n\nأظهر مستوى عالي من التركيز والانضباط.\n\nليؤكد أنه من أبرز الأسماء في هذه الساحة.\n\n@everyone`,
+  `👑 {user}\n\nيعود بقوة ويحسم اللقب بعد منافسة قوية وأداء ثابت.\n\nنجح في السيطرة على اللحظات الحاسمة بكل ثقة.\n\nليثبت أنه لاعب يعتمد عليه في أصعب الظروف.\n\n@everyone`,
+  `👑 {user}\n\nيحقق اللقب بعد أداء احترافي وثبات واضح في جميع الجولات.\n\nلم يتراجع أمام أي تحدي وواصل بنفس المستوى حتى النهاية.\n\nليؤكد أنه من نخبة اللاعبين في هذه المنافسة.\n\n@everyone`,
+  `👑 {user}\n\nيحافظ على اللقب بعد سلسلة مواجهات قوية وأداء مميز.\n\nفرض أسلوبه على جميع المنافسين دون استثناء.\n\nليثبت أنه أحد أقوى الأسماء في تقسيمات تيتانيوم.\n\n@everyone`,
+  `👑 {user}\n\nيتصدر من جديد ويحسم اللقب بعد أداء قوي وتحكم كامل في المباريات.\n\nنجح في قراءة اللعب والتفوق في جميع المواجهات.\n\nليؤكد أنه لاعب من الطراز الرفيع.\n\n@everyone`,
+  `👑 {user}\n\nيخطف اللقب بعد أداء متكامل وثقة عالية في جميع الجولات.\n\nأثبت أنه قادر على التعامل مع أقوى المنافسين.\n\nليواصل ترسيخ اسمه في القمة.\n\n@everyone`,
+  `👑 {user}\n\nيتوج باللقب بعد منافسة قوية وأداء ثابت طوال التقسيمات.\n\nنجح في فرض سيطرته منذ البداية وحتى النهاية.\n\nليؤكد أنه يستحق هذا الإنجاز بكل جدارة.\n\n@everyone`,
+  `👑 {user}\n\nيواصل تألقه ويحسم اللقب بعد أداء قوي وثبات واضح في جميع المواجهات.\n\nنجح في فرض أسلوبه الخاص والتفوق على منافسين أقوياء دون تراجع.\n\nليؤكد أنه أحد أبرز الكباتن في هذه المنافسة.\n\n@everyone`,
+  `👑 {user}\n\nيخطف اللقب بعد سلسلة مباريات حاسمة أظهر خلالها مستوى عالي من التركيز.\n\nتعامل مع جميع المواجهات بثقة وثبات حتى النهاية.\n\nليثبت أنه لاعب يصعب مجاراته في هذه التقسيمات.\n\n@everyone`,
+  `👑 {user}\n\nيحسم اللقب بعد أداء متكامل وتحكم واضح في مجريات اللعب.\n\nفرض سيطرته على جميع الجولات وقدم مستوى ثابت.\n\nليؤكد استحقاقه الكامل لهذا التتويج.\n\n@everyone`,
+  `👑 {user}\n\nيتوج من جديد بعد منافسة قوية وأداء احترافي طوال التقسيمات.\n\nنجح في التعامل مع الضغط والتفوق في اللحظات الحاسمة.\n\nليثبت أنه من نخبة اللاعبين في الساحة.\n\n@everyone`,
+  `👑 {user}\n\nيواصل فرض اسمه في القمة بعد حسم اللقب بأداء ثابت ومميز.\n\nقدم مباريات قوية تعكس خبرته الكبيرة في المنافسة.\n\nليؤكد أنه أحد الأسماء التي لا تغيب عن الصدارة.\n\n@everyone`,
+  `👑 {user}\n\nيحقق اللقب بعد سلسلة نتائج إيجابية وأداء متوازن في جميع الجولات.\n\nنجح في الحفاظ على مستواه رغم قوة المنافسة.\n\nليثبت أنه يستحق هذا الإنجاز بكل جدارة.\n\n@everyone`,
+  `👑 {user}\n\nيحسم الكابيتانو بعد مواجهة قوية وأداء منظم طوال التقسيمات.\n\nأظهر قدرة عالية على التحكم في إيقاع اللعب.\n\nليؤكد أنه لاعب يعتمد عليه في أصعب اللحظات.\n\n@everyone`,
+  `👑 {user}\n\nيخطف اللقب بعد أداء قوي وثقة واضحة في جميع المواجهات.\n\nنجح في فرض أسلوبه والتفوق على الجميع.\n\nليثبت أنه من الصفوة في هذه المنافسة.\n\n@everyone`,
+  `👑 {user}\n\nيتصدر الترتيب ويحسم اللقب بعد سلسلة مواجهات ناجحة.\n\nقدم مستوى ثابت يعكس احترافيته العالية.\n\nليؤكد أنه أحد أبرز الكباتن في هذه البطولة.\n\n@everyone`,
+  `👑 {user}\n\nيتوج باللقب بعد أداء مميز وثبات في جميع الجولات.\n\nتعامل مع جميع التحديات بثقة كبيرة.\n\nليثبت أنه لاعب يصنع الفارق في كل مرة.\n\n@everyone`
 ];
 
-function getDefaultData() {
-  return {
-    rounds: 0,
-    wins: {}
-  };
-}
-
-async function loadWinsData() {
-  await fs.ensureFile(WINS_FILE);
+function loadJsonSafe(filePath, fallback) {
   try {
-    const data = await fs.readJson(WINS_FILE);
-    return {
-      rounds: typeof data.rounds === 'number' ? data.rounds : 0,
-      wins: data.wins && typeof data.wins === 'object' ? data.wins : {}
-    };
-  } catch {
-    const fresh = getDefaultData();
-    await fs.writeJson(WINS_FILE, fresh, { spaces: 2 });
-    return fresh;
-  }
-}
-
-async function saveWinsData(data) {
-  await fs.writeJson(WINS_FILE, data, { spaces: 2 });
-}
-
-function extractWinnerId(content) {
-  const lines = content.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    const match = line.match(/^(?:الفائز|الفايز)\s*:?\s*(.*)$/i);
-    if (!match) continue;
-
-    const sameLineMention = match[1].match(/<@!?(\d+)>/);
-    if (sameLineMention) return sameLineMention[1];
-
-    const nextLine = (lines[i + 1] || '').trim();
-    const nextLineMention = nextLine.match(/<@!?(\d+)>/);
-    if (nextLineMention) return nextLineMention[1];
-  }
-  return null;
-}
-
-function buildLeaderboardEmbed(data, title) {
-  const entries = Object.entries(data.wins)
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1]);
-
-  const description = entries.length
-    ? entries
-        .slice(0, 15)
-        .map(([userId, count], idx) => `**${idx + 1}.** <@${userId}> — **${count}** فوز`)
-        .join('\n')
-    : 'لا توجد انتصارات مسجلة حالياً.';
-
-  return new EmbedBuilder()
-    .setColor(0x2b2d31)
-    .setTitle(title)
-    .setDescription(description)
-    .setFooter({ text: `التقسيمات: ${data.rounds}/${MAX_ROUNDS}` })
-    .setTimestamp();
-}
-
-async function sendLog(client, text) {
-  try {
-    const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
-    if (logChannel && logChannel.isTextBased()) {
-      await logChannel.send(text);
+    if (fs.existsSync(filePath)) {
+      return fs.readJsonSync(filePath);
     }
   } catch (err) {
-    console.error('[winsSystem] Log error:', err.message);
+    console.error(`[winsSystem] Failed reading ${filePath}:`, err.message);
+  }
+  return fallback;
+}
+
+function saveAllFiles() {
+  fs.writeJsonSync(WINS_FILE, wins, { spaces: 2 });
+  fs.writeJsonSync(TOTAL_WINS_FILE, totalWins, { spaces: 2 });
+  fs.writeJsonSync(DIVISION_FILE, divisionCount, { spaces: 2 });
+  fs.writeJsonSync(STATE_FILE, { leaderboardMessageId }, { spaces: 2 });
+}
+
+function loadAllFiles() {
+  wins = loadJsonSafe(WINS_FILE, {});
+  totalWins = loadJsonSafe(TOTAL_WINS_FILE, {});
+  const rawDivision = loadJsonSafe(DIVISION_FILE, 0);
+  divisionCount = typeof rawDivision === "number" ? rawDivision : 0;
+  const state = loadJsonSafe(STATE_FILE, {});
+  leaderboardMessageId = state.leaderboardMessageId || null;
+}
+
+async function sendResultsLog(client, { title, color, fields, description }) {
+  try {
+    const logChannel = await client.channels.fetch(LOG_CHANNEL_ID);
+    if (!logChannel || !logChannel.isTextBased()) return;
+
+    const embed = new EmbedBuilder()
+      .setColor(color || 0x2b2d31)
+      .setTitle(title)
+      .setFooter({ text: "Division Stars • Results Log" })
+      .setTimestamp();
+
+    if (description) embed.setDescription(description);
+    if (fields?.length) embed.addFields(fields);
+
+    await logChannel.send({ embeds: [embed] });
+  } catch (err) {
+    console.error("[winsSystem] Log error:", err.message);
   }
 }
 
-async function announceAndReset(client, data) {
-  const entries = Object.entries(data.wins)
-    .filter(([, count]) => count > 0)
-    .sort((a, b) => b[1] - a[1]);
+// 🏆 لوحة الشرف
+async function updateLeaderboard(channel) {
+  const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
 
-  const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL_ID).catch(() => null);
+  const text = sorted.length
+    ? sorted
+        .map(
+          (p, i) =>
+            `${i === 0 ? "🥇" : i === 1 ? "🥈" : i === 2 ? "🥉" : `${i + 1}-`} <@${p[0]}> — ${p[1]} فوز`
+        )
+        .join("\n")
+    : "لا يوجد بيانات";
 
-  if (entries.length && announceChannel && announceChannel.isTextBased()) {
-    const topEmbed = buildLeaderboardEmbed(data, `🏆 الأكثر فوزاً (${MAX_ROUNDS}/${MAX_ROUNDS})`);
-    await announceChannel.send({ embeds: [topEmbed] });
+  const embed = new EmbedBuilder()
+    .setColor("#2b2d31")
+    .setTitle("🏆 لوحة الشرف")
+    .setDescription(text.slice(0, 4000));
 
-    const [topUserId, topWins] = entries[0];
-    let displayName = topUserId;
-
-    try {
-      const member = await announceChannel.guild.members.fetch(topUserId);
-      displayName = member.displayName;
-    } catch {
-      // Fallback to ID if member left
+  try {
+    if (!leaderboardMessageId) {
+      const msg = await channel.send({ embeds: [embed] });
+      leaderboardMessageId = msg.id;
+      saveAllFiles();
+    } else {
+      const msg = await channel.messages.fetch(leaderboardMessageId).catch(() => null);
+      if (msg) {
+        await msg.edit({ embeds: [embed] });
+      } else {
+        const msgNew = await channel.send({ embeds: [embed] });
+        leaderboardMessageId = msgNew.id;
+        saveAllFiles();
+      }
     }
-
-    const template = CROWN_MESSAGES[Math.floor(Math.random() * CROWN_MESSAGES.length)];
-    const message = template(displayName, topUserId);
-
-    await announceChannel.send({
-      content: message,
-      allowedMentions: { parse: ['everyone', 'users'] }
-    });
-
-    await sendLog(
-      client,
-      `🏆 تم تتويج <@${topUserId}> (**${topWins}** فوز) بعد اكتمال ${MAX_ROUNDS}/${MAX_ROUNDS} تقسيمات وتم تصفير الجولة.`
-    );
+  } catch (err) {
+    console.error("[winsSystem] Leaderboard error:", err.message);
   }
-
-  data.rounds = 0;
-  data.wins = {};
-  await saveWinsData(data);
 }
 
 function initWinsSystem(client) {
-  client.on('messageCreate', async (message) => {
-    if (message.author.bot || !message.guild) return;
+  loadAllFiles();
 
-    const data = await loadWinsData();
+  client.on("messageCreate", async (msg) => {
+    if (msg.author.bot || !msg.guild) return;
 
-    if (message.channel.id === RESULTS_CHANNEL_ID) {
-      const winnerId = extractWinnerId(message.content);
-      if (winnerId) {
-        data.wins[winnerId] = (data.wins[winnerId] || 0) + 1;
-        await saveWinsData(data);
-        await message.reply(`تم تسجيل الفوز لصالح <@${winnerId}>`);
+    const content = msg.content.trim();
+    const hasStatsRole = msg.member?.roles?.cache?.has(STATS_ROLE_ID);
+
+    // 🔥 تصفير كامل
+    if (content === "!res") {
+      if (!msg.member.permissions.has("Administrator") && !hasStatsRole) {
+        return msg.reply("❌ هذا الأمر للإدارة فقط");
       }
-      return;
+
+      wins = {};
+      totalWins = {};
+      divisionCount = 0;
+      leaderboardMessageId = null;
+      saveAllFiles();
+
+      await sendResultsLog(client, {
+        title: "♻️ لوج تصفير كامل للنتائج",
+        color: 0xed4245,
+        fields: [
+          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+          { name: "الروم", value: `<#${msg.channel.id}>`, inline: true }
+        ]
+      });
+
+      return msg.reply("♻️ تم تصفير جميع الإحصائيات");
     }
 
-    const hasRole = message.member?.roles?.cache?.has(STATS_ROLE_ID);
-    if (!hasRole) return;
+    // 👇 باقي الأوامر فقط بروم النتائج
+    if (msg.channel.id !== CHANNEL_ID) return;
 
-    const args = message.content.trim().split(/\s+/);
-    const cmd = args[0].toLowerCase();
+    // 📊 لوحة الشرف
+    if (content === "!board" || content === "!top") {
+      if (!hasStatsRole) return;
+      leaderboardMessageId = null;
+      await updateLeaderboard(msg.channel);
+      return msg.reply("📊 تم عرض لوحة الشرف");
+    }
 
-    if (cmd === '!done') {
-      let nextRounds = data.rounds + 1;
-      if (args[1] !== undefined) {
-        const parsed = parseInt(args[1], 10);
-        if (Number.isNaN(parsed) || parsed < 1 || parsed > MAX_ROUNDS) {
-          return message.reply(`اكتب رقماً صحيحاً بين 1 و ${MAX_ROUNDS}.`);
+    // 📈 إحصائيات الأسبوع
+    if (content === "!all") {
+      if (!hasStatsRole) return;
+      const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
+      if (!sorted.length) return msg.reply("❌ لا يوجد بيانات");
+
+      const text = sorted.map((p, i) => `${i + 1}- <@${p[0]}> : ${p[1]} فوز`).join("\n");
+
+      return msg.channel.send({
+        embeds: [
+          new EmbedBuilder()
+            .setColor("#5865f2")
+            .setTitle("📊 إحصائيات الأسبوع")
+            .setDescription(text.slice(0, 4000))
+        ]
+      });
+    }
+
+    // 🏆 إحصائيات دائمة
+    if (content === "!total") {
+      if (!hasStatsRole) return;
+      const sorted = Object.entries(totalWins).sort((a, b) => b[1] - a[1]);
+      if (!sorted.length) return msg.reply("❌ لا يوجد بيانات");
+
+      const text = sorted.map((p, i) => `${i + 1}- <@${p[0]}> : ${p[1]} فوز`).join("\n");
+
+      return msg.channel.send({
+        embeds: [
+          new EmbedBuilder()
+            .setColor("#00ff99")
+            .setTitle("🏆 الإحصائيات الكاملة")
+            .setDescription(text.slice(0, 4000))
+        ]
+      });
+    }
+
+    // ➕ إضافة فوز
+    if (content.startsWith("!addwin")) {
+      if (!hasStatsRole) return;
+      const user = msg.mentions.users.first();
+      const amount = parseInt(content.split(/\s+/)[2], 10) || 1;
+
+      if (!user) return msg.channel.send("حدد شخص");
+
+      wins[user.id] = (wins[user.id] || 0) + amount;
+      totalWins[user.id] = (totalWins[user.id] || 0) + amount;
+      saveAllFiles();
+
+      await sendResultsLog(client, {
+        title: "➕ لوق إضافة فوز يدوي",
+        color: 0x57f287,
+        fields: [
+          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+          { name: "العضو", value: `<@${user.id}>`, inline: true },
+          { name: "العدد المضاف", value: `+${amount}`, inline: true },
+          { name: "رصيد الأسبوع", value: `${wins[user.id]}`, inline: true },
+          { name: "الرصيد الكلي", value: `${totalWins[user.id]}`, inline: true }
+        ]
+      });
+
+      return msg.channel.send(`✅ تم إضافة ${amount} فوز لـ ${user}`);
+    }
+
+    // ➖ إزالة فوز
+    if (content.startsWith("!removewin")) {
+      if (!hasStatsRole) return;
+      const user = msg.mentions.users.first();
+      const amount = parseInt(content.split(/\s+/)[2], 10) || 1;
+
+      if (!user) return msg.channel.send("حدد شخص");
+      if (!wins[user.id]) return msg.channel.send("ما عنده فوز");
+
+      wins[user.id] -= amount;
+      if (wins[user.id] <= 0) delete wins[user.id];
+      saveAllFiles();
+
+      await sendResultsLog(client, {
+        title: "➖ لوق حذف فوز يدوي",
+        color: 0xfee75c,
+        fields: [
+          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+          { name: "العضو", value: `<@${user.id}>`, inline: true },
+          { name: "العدد المحذوف", value: `-${amount}`, inline: true },
+          { name: "رصيد الأسبوع المتبقي", value: `${wins[user.id] || 0}`, inline: true }
+        ]
+      });
+
+      return msg.channel.send(`❌ تم إزالة ${amount} فوز من ${user}`);
+    }
+
+    // 🎯 done
+    if (content.startsWith("!done")) {
+      if (!hasStatsRole) return;
+
+      const number = parseInt(content.split(/\s+/)[1], 10);
+
+      if (!Number.isNaN(number)) divisionCount = number;
+      else divisionCount++;
+
+      saveAllFiles();
+
+      await msg.channel.send(`📊 تم تسجيل تقسيمة (${divisionCount}/10)`);
+      await msg.delete().catch(() => null);
+
+      await sendResultsLog(client, {
+        title: "📊 لوج تسجيل تقسيمة",
+        color: 0x5865f2,
+        fields: [
+          { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
+          { name: "التقسيمة", value: `${divisionCount}/10`, inline: true }
+        ]
+      });
+
+      if (divisionCount >= 10) {
+        const sorted = Object.entries(wins).sort((a, b) => b[1] - a[1]);
+        if (!sorted.length) return;
+
+        const topId = sorted[0][0];
+        const topWins = sorted[0][1];
+
+        // 🏆 كارد فخم
+        await msg.channel.send({
+          embeds: [
+            new EmbedBuilder()
+              .setColor("#347235")
+              .setTitle("🏆 TITANIUM")
+              .setDescription(
+                `🔥 بعد منافسة نارية، ينجح 👑 <@${topId}> في خطف اللقب!\n\n🔥 عدد الفوز: ${topWins}\n━━━━━━━━━━━━━━`
+              )
+              .setFooter({ text: "TITANIUM CAPTAIN" })
+              .setTimestamp()
+          ]
+        });
+
+        // إعلان
+        const randomMsg = winnerMessages[Math.floor(Math.random() * winnerMessages.length)];
+        const finalMsg = randomMsg.replace("{user}", `<@${topId}>`);
+
+        const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL).catch(() => null);
+        if (announceChannel && announceChannel.isTextBased()) {
+          await announceChannel.send({
+            content: finalMsg,
+            allowedMentions: { parse: ["everyone", "users"] }
+          });
         }
-        nextRounds = parsed;
+
+        await sendResultsLog(client, {
+          title: "🏆 لوق التتويج وتصفير الجولة",
+          color: 0xffd700,
+          fields: [
+            { name: "المتوج", value: `<@${topId}>`, inline: true },
+            { name: "عدد الفوز", value: `${topWins}`, inline: true },
+            { name: "الحالة", value: "اكتملت 10/10 وتم تصفير الأسبوع والعداد", inline: false }
+          ]
+        });
+
+        wins = {};
+        divisionCount = 0;
+        leaderboardMessageId = null;
+        saveAllFiles();
       }
 
-      data.rounds = Math.min(nextRounds, MAX_ROUNDS);
-      await saveWinsData(data);
-
-      await message.channel.send(`تم تسجيل تقسيمة ${data.rounds}/${MAX_ROUNDS}`);
-      await message.delete().catch(() => null);
-
-      if (data.rounds >= MAX_ROUNDS) {
-        await announceAndReset(client, data);
-      }
       return;
     }
 
-    if (cmd === '!wins' || cmd === '!ترتيب') {
-      const embed = buildLeaderboardEmbed(data, 'ترتيب الفائزين الحالي');
-      return message.reply({ embeds: [embed] });
+    // 🔥 تسجيل الفوز
+    let winnerId = null;
+    const mentions = [...content.matchAll(/<@!?(\d+)>/g)];
+    const hasWinnerKeyword = /(?:الفائز|الفايز)/i.test(content);
+
+    if (hasWinnerKeyword && mentions.length > 0) {
+      winnerId = mentions[mentions.length - 1][1];
     }
 
-    if (cmd === '!addwin') {
-      const target = message.mentions.users.first();
-      const amount = args[2] ? parseInt(args[2], 10) : 1;
-      if (!target || Number.isNaN(amount) || amount <= 0) {
-        return message.reply('الاستخدام: `!addwin @عضو [العدد]`');
-      }
+    if (!winnerId) return;
 
-      data.wins[target.id] = (data.wins[target.id] || 0) + amount;
-      await saveWinsData(data);
-      await message.reply(`تمت إضافة **${amount}** فوز لـ <@${target.id}> (المجموع: **${data.wins[target.id]}**).`);
-      await sendLog(
-        client,
-        `➕ لوج الفوز: <@${message.author.id}> أضاف **${amount}** فوز لـ <@${target.id}> (الإجمالي: **${data.wins[target.id]}**).`
-      );
-      return;
-    }
+    const winnerMember = await msg.guild.members.fetch(winnerId).catch(() => null);
+    const winner = winnerMember?.user;
+    if (!winner) return;
 
-    if (cmd === '!removewin' || cmd === '!delwin') {
-      const target = message.mentions.users.first();
-      const amount = args[2] ? parseInt(args[2], 10) : 1;
-      if (!target || Number.isNaN(amount) || amount <= 0) {
-        return message.reply('الاستخدام: `!removewin @عضو [العدد]`');
-      }
+    wins[winner.id] = (wins[winner.id] || 0) + 1;
+    totalWins[winner.id] = (totalWins[winner.id] || 0) + 1;
+    saveAllFiles();
 
-      const current = data.wins[target.id] || 0;
-      const updated = Math.max(0, current - amount);
-      data.wins[target.id] = updated;
-      await saveWinsData(data);
-      await message.reply(`تم حذف **${amount}** فوز من <@${target.id}> (المتبقي: **${updated}**).`);
-      await sendLog(
-        client,
-        `➖ لوج الفوز: <@${message.author.id}> حذف **${amount}** فوز من <@${target.id}> (المتبقي: **${updated}**).`
-      );
-      return;
-    }
+    await msg.reply(`🏆 ${winner} فاز!`);
+    await updateLeaderboard(msg.channel);
 
-    if (cmd === '!topwins' || cmd === '!resetwins') {
-      const embed = buildLeaderboardEmbed(data, 'قائمة الأكثر فوزاً (تم التصفير)');
-      await message.reply({ embeds: [embed] });
-
-      data.rounds = 0;
-      data.wins = {};
-      await saveWinsData(data);
-
-      await sendLog(client, `🔄 لوج الفوز: <@${message.author.id}> أرسل قائمة الأكثر فوزاً وصفّر البيانات.`);
-    }
+    await sendResultsLog(client, {
+      title: "🏅 لوق تسجيل الفوز ",
+      color: 0x2ecc71,
+      fields: [
+        { name: "الفائز", value: `<@${winner.id}>`, inline: true },
+        { name: "رصيد الأسبوع", value: `${wins[winner.id]}`, inline: true },
+        { name: "الرصيد الكلي", value: `${totalWins[winner.id]}`, inline: true },
+        { name: "الرسالة", value: `[رابط الرسالة](${msg.url})`, inline: false }
+      ]
+    });
   });
 }
 
