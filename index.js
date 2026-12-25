@@ -201,8 +201,13 @@ client.on("messageCreate", async (message) => {
     data.players[id].stars += 1;
   });
 
-  saveData(data);
+ saveData(data);
   updateLeaderboard();
 });
+
+const { initWinsSystem } = require('./winsSystem');
+const { initMoveSystem } = require('./moveSystem');
+initWinsSystem(client);
+initMoveSystem(client);
 
 client.login(TOKEN);
