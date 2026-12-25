@@ -13,6 +13,9 @@ const {
 const EPHEMERAL_FLAG = 64;
 const PAGE_SIZE = 25;
 
+// ضع آيدي روم لوق النقل هنا (اتركه '' لتعطيل اللوق)
+const MOVE_LOG_CHANNEL_ID = '';
+
 // ضع آيدي روم التقسيمة الثابت هنا
 const DIVISION_VOICE_CHANNEL_ID = '1359226687216418856';
 
@@ -39,6 +42,39 @@ const CONFIG = {
 
 function isSnowflake(id) {
   return typeof id === 'string' && /^\d{17,20}$/.test(id.trim());
+}
+
+function getTargetLabel(guild, channelId) {
+  if (channelId === DIVISION_VOICE_CHANNEL_ID) return 'التقسيمة';
+  if (channelId === WAITING_VOICE_CHANNEL_ID) return 'الانتظار';
+  const found = TARGET_VOICE_ROOMS.find((r) => r.id === channelId);
+  if (found) return found.label;
+  const ch = guild?.channels?.cache?.get(channelId);
+  return ch ? `<#${channelId}>` : channelId || 'غير محدد';
+}
+
+async function sendMoveLog(guild, { executorId, sourceLabel, targetLabel, movedCount, totalCount, movedNames }) {
+  if (!isSnowflake(MOVE_LOG_CHANNEL_ID)) return;
+  const logChannel = await guild.channels.fetch(MOVE_LOG_CHANNEL_ID).catch(() => null);
+  if (!logChannel || !logChannel.isTextBased()) return;
+
+  const listText = movedNames.length
+    ? movedNames.slice(0, 25).join('\n') + (movedNames.length > 25 ? `\n... و${movedNames.length - 25} آخرين` : '')
+    : 'لا يوجد أعضاء منقولون.';
+
+  const embed = new EmbedBuilder()
+    .setTitle('📋 لوق نقل الأعضاء')
+    .setColor(movedCount > 0 ? 0x2ECC71 : 0xE67E22)
+    .addFields(
+      { name: 'المنفّذ', value: `<@${executorId}>`, inline: true },
+      { name: 'من', value: sourceLabel, inline: true },
+      { name: 'إلى', value: targetLabel, inline: true },
+      { name: 'النتيجة', value: `${movedCount} / ${totalCount}`, inline: true }
+    )
+    .setDescription(listText)
+    .setTimestamp();
+
+  await logChannel.send({ embeds: [embed] }).catch(() => {});
 }
 
 function getSourceOptions() {
@@ -299,11 +335,28 @@ function initMoveSystem(client) {
       }
 
       let moved = 0;
+      const movedNames = [];
+      const sourceLabels = new Set();
+
       for (const m of mentions) {
-        if (!m.voice?.channelId) continue;
+        const prevChannelId = m.voice?.channelId;
+        if (!prevChannelId) continue;
         const ok = await m.voice.setChannel(roomMatch.id).then(() => true).catch(() => false);
-        if (ok) moved++;
+        if (ok) {
+          moved++;
+          movedNames.push(`<@${m.id}>`);
+          sourceLabels.add(getSourceLabel(prevChannelId));
+        }
       }
+
+      await sendMoveLog(message.guild, {
+        executorId: message.author.id,
+        sourceLabel: sourceLabels.size ? [...sourceLabels].join('، ') : 'غير محدد',
+        targetLabel: roomMatch.label,
+        movedCount: moved,
+        totalCount: mentions.length,
+        movedNames
+      });
 
       return message.reply({ content: `✅ تم نقل ${moved} من ${mentions.length} إلى **${roomMatch.label}**.` }).catch(() => {});
     }
@@ -434,49 +487,33 @@ function initMoveSystem(client) {
         }
 
         await interaction.deferUpdate();
+        const totalCount = session.selectedIds.size;
         let moved = 0;
+        const movedNames = [];
+
         for (const userId of [...session.selectedIds]) {
           const member = await interaction.guild.members.fetch(userId).catch(() => null);
           if (!member?.voice?.channelId) continue;
           const ok = await member.voice.setChannel(session.targetRoomId).then(() => true).catch(() => false);
           if (ok) {
             moved++;
+            movedNames.push(`<@${userId}>`);
             session.selectedIds.delete(userId);
           }
         }
+
+        await sendMoveLog(interaction.guild, {
+          executorId: interaction.user.id,
+          sourceLabel: getSourceLabel(session.sourceChannelId),
+          targetLabel: getTargetLabel(interaction.guild, session.targetRoomId),
+          movedCount: moved,
+          totalCount,
+          movedNames
+        });
 
         await interaction.editReply({
           embeds: [buildMoveEmbed(session, interaction.guild)],
           components: buildMoveComponents(session, interaction.guild)
         });
         await interaction.followUp({ content: `✅ تم نقل ${moved} عضو بنجاح.`, flags: EPHEMERAL_FLAG }).catch(() => {});
-        return;
-      }
-
-      return interaction.update({
-        embeds: [buildMoveEmbed(session, interaction.guild)],
-        components: buildMoveComponents(session, interaction.guild)
-      });
-    }
-
-    if (interaction.isModalSubmit()) {
-      const [prefix, sessionId] = interaction.customId.split(':');
-      if (prefix !== 'mmodal') return;
-
-      const session = sessions.get(sessionId);
-      if (!session) {
-        return interaction.reply({ content: '❌ انتهت الجلسة، أعد فتح اللوحة.', flags: EPHEMERAL_FLAG });
-      }
-
-      session.filterQuery = interaction.fields.getTextInputValue('query').trim();
-      session.page = 0;
-
-      return interaction.update({
-        embeds: [buildMoveEmbed(session, interaction.guild)],
-        components: buildMoveComponents(session, interaction.guild)
-      });
-    }
-  });
-}
-
-module.exports = { initMoveSystem };
+        return
