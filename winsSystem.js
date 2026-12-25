@@ -12,14 +12,14 @@ const WINS_FILE = path.join(__dirname, 'wins.json');
 
 // 25 رسالة تتويج عشوائية — كل رسالة تحتوي على @everyone ومنشن الفائز
 const CROWN_MESSAGES = [
-  (name, id) => `@everyone\n🏆 **${name}** <@${id}>\nحضر بثبات وحسم المواجهات بانتصارات متتالية تؤكد أحقيته بالصدارة وتضعه في مقدمة الترتيب عن جدارة واستحقاق.`,
-  (name, id) => `@everyone\n👑 مبروك التتويج لـ **${name}** <@${id}>\nفرض حضوره منذ البداية وأثبت بالأرقام أنه الأجدر باللقب بعدما جمع التفوق والانضباط في كل جولة.`,
-  (name, id) => `@everyone\n🔥 بطل التقسيمات: **${name}** <@${id}>\nترجم الخبرة إلى نتائج واضحة وأنهى المنافسات متصدراً المشهد بروح عالية واستحقاق كامل.`,
-  (name, id) => `@everyone\n⚡ الصدارة لـ **${name}** <@${id}>\nلم يترك مجالاً للشك بعدما حسم القمم الواحد تلو الآخر ليعتلي الصدارة ويستلم اللقب عن جدارة.`,
-  (name, id) => `@everyone\n🎯 تتويج مستحق لـ **${name}** <@${id}>\nأدار المواجهات بذكاء وثبات حتى استحق المركز الأول وتوج نفسه بطلاً للتقسيمات بكل اقتدار.`,
+  (name, id) => `@everyone\n👑 كابيتانو التقسيمات: **${name}** <@${id}>\nحضر بثبات وحسم المواجهات بانتصارات متتالية تؤكد أحقيته بالصدارة وتضعه في مقدمة الترتيب عن جدارة واستحقاق.`,
+  (name, id) => `@everyone\n🏆 مبروك التتويج للكابيتانو **${name}** <@${id}>\nفرض حضوره منذ البداية وأثبت بالأرقام أنه الأجدر باللقب بعدما جمع التفوق والانضباط في كل جولة.`,
+  (name, id) => `@everyone\n🔥 كابيتانو الجولة: **${name}** <@${id}>\nترجم الخبرة إلى نتائج واضحة وأنهى المنافسات متصدراً المشهد بروح عالية واستحقاق كامل.`,
+  (name, id) => `@everyone\n⚡ الصدارة للكابيتانو **${name}** <@${id}>\nلم يترك مجالاً للشك بعدما حسم القمم الواحد تلو الآخر ليعتلي الصدارة ويستلم اللقب عن جدارة.`,
+  (name, id) => `@everyone\n🎯 تتويج مستحق للكابيتانو **${name}** <@${id}>\nأدار المواجهات بذكاء وثبات حتى استحق المركز الأول وتوج نفسه بطلاً للتقسيمات بكل اقتدار.`,
   (name, id) => `@everyone\n🏅 قمة الترتيب: **${name}** <@${id}>\nأداء ثابت لا يعرف التراجع جعل اسمه يتصدر الجميع بعد 10 تقسيمات حماسية.`,
   (name, id) => `@everyone\n🌟 ألف مبروك **${name}** <@${id}>\nأثبت أن الحسم الحقيقي داخل الميدان وأنهى السلسلة في المركز الأول بجدارة.`,
-  (name, id) => `@everyone\n💎 نجم الجولة: **${name}** <@${id}>\nتألق في أصعب اللحظات وفرض كلمته حتى خطف الصدارة عن باقي المنافسين.`,
+  (name, id) => `@everyone\n💎 نجم الكابيتانو: **${name}** <@${id}>\nتألق في أصعب اللحظات وفرض كلمته حتى خطف الصدارة عن باقي المنافسين.`,
   (name, id) => `@everyone\n🚀 انتصار مستحق لـ **${name}** <@${id}>\nجمع بين السرعة والانضباط ليحصد اللقب بعد منافسة قوية حتى النفس الأخير.`,
   (name, id) => `@everyone\n⚔️ حسم اللقب **${name}** <@${id}>\nكل جولة كانت شاهداً على تفوقه حتى اعتلى القمة رسمياً.`,
   (name, id) => `@everyone\n🛡️ ملك الصدارة: **${name}** <@${id}>\nدفاع وهجوم متكاملان قاداها نحو المركز الأول بكل ثقة.`,
@@ -118,9 +118,12 @@ async function announceAndReset(client, data) {
     .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1]);
 
-  const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL_ID);
+  const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL_ID).catch(() => null);
 
   if (entries.length && announceChannel && announceChannel.isTextBased()) {
+    const topEmbed = buildLeaderboardEmbed(data, `🏆 الأكثر فوزاً (${MAX_ROUNDS}/${MAX_ROUNDS})`);
+    await announceChannel.send({ embeds: [topEmbed] });
+
     const [topUserId, topWins] = entries[0];
     let displayName = topUserId;
 
@@ -185,8 +188,8 @@ function initWinsSystem(client) {
       data.rounds = Math.min(nextRounds, MAX_ROUNDS);
       await saveWinsData(data);
 
+      await message.channel.send(`تم تسجيل تقسيمة ${data.rounds}/${MAX_ROUNDS}`);
       await message.delete().catch(() => null);
-      await message.channel.send(`تم تسجيل النتيجة — التقسيمة ${data.rounds}/${MAX_ROUNDS}`);
 
       if (data.rounds >= MAX_ROUNDS) {
         await announceAndReset(client, data);
