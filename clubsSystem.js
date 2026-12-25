@@ -58,7 +58,7 @@ function initClubsSystem(client) {
 
       const embed = new EmbedBuilder()
         .setTitle('🏆 اختر ناديك المفضل')
-        .setThumbnail('https://www.image2url.com/r2/default/gifs/1798207614269-fee56dd7-7632-4c48-9755-2aec94fc7add.gif');
+        .setThumbnail('https://www.image2url.com/r2/default/gifs/1798214100271-fa5e8fe6-96c8-4b99-992f-0d128542ddfe.gif');
 
       const msg = await message.channel.send({ embeds: [embed] });
 
