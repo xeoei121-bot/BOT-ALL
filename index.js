@@ -21,9 +21,9 @@ const client = new Client({
 
 // ====== القيم ======
 const TOKEN = process.env.TOKEN;
-const TARGET_CHANNEL_ID = "1483164935436374096"; // روم الترشيحات
-const LOG_CHANNEL_ID = "1514467163224801280"; // روم اللوحة
-const STARS_LOG_CHANNEL_ID = "1569806154098409512"; // لوق نجوم التقسيمة
+const TARGET_CHANNEL_ID = "148316493543637496"; // روم الترشيحات
+const LOG_CHANNEL_ID = "151446716322481280"; // روم اللوحة
+const STARS_LOG_CHANNEL_ID = "156980615098409512"; // لوق نجوم التقسيمة
 
 // الرتب (الكباتن)
 const CAPTAIN_ROLE_ID = "1487063117375602819";
