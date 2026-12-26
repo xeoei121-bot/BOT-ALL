@@ -69,7 +69,8 @@ const BOT_COMMANDS = new Set([
   "!total",
   "!res",
   "!move",
-  "!clubs"
+  "!clubs",
+  "!testboost"
 ]);
 
 function loadData() {
@@ -166,10 +167,14 @@ client.on("messageCreate", async (message) => {
       const args = message.content.trim().split(/\s+/);
       const cmd = args[0].toLowerCase();
 
-      // حذف الرسائل الإدارية غير التابعة لأوامر البوت فقط
-      if (!BOT_COMMANDS.has(cmd) && message.member?.permissions?.has(PermissionsBitField.Flags.ManageMessages)) {
-        message.delete().catch(() => {});
-      }
+    // حذف الرسائل الإدارية غير التابعة لأوامر البوت داخل روم الترشيحات فقط
+if (
+  message.channel.id === TARGET_CHANNEL_ID &&
+  !BOT_COMMANDS.has(cmd) &&
+  message.member?.permissions?.has(PermissionsBitField.Flags.ManageMessages)
+) {
+  message.delete().catch(() => {});
+}
 
       if (cmd === "!start") {
         if (!message.member?.roles?.cache?.some(r => STAR_MANAGERS.includes(r.id)) && !message.member?.permissions?.has(PermissionsBitField.Flags.Administrator)) {
