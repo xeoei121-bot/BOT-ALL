@@ -12,7 +12,7 @@ const {
 
 // ====== إعدادات النظام ======
 const SAY_CHANNEL_ID = '1495466678136606942'; // الروم المسموح فيه إرسال اللوحة الثابتة واستخدامها
-const TITANIUM_LOGO_URL = 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif'; // رابط مباشر لشعار تيتانيوم
+const TITANIUM_LOGO_URL = 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif'; // رابط مباشر لشعار تيتانيوم
 const TITANIUM_COLOR = 0x1b3b32;
 
 // حط هنا آيديات الرتب المسموح لها فقط (بدون أي فحص صلاحيات)
