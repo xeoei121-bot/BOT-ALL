@@ -70,6 +70,8 @@ const BOT_COMMANDS = new Set([
   "!res",
   "!move",
   "!clubs",
+  "!setupclub",
+  "!club",
   "!testboost",
   "!saypanel",
   "!say"
