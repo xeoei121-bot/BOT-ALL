@@ -1,0 +1,175 @@
+const { EmbedBuilder, MessageType } = require('discord.js');
+
+const CONFIG = {
+  SERVER_NAME: 'تيتانيوم',
+  THEME_COLOR: 0x1b3b32,
+  WELCOME_CHANNEL_ID: '1495466678136606942',
+  BOOST_CHANNEL_ID: '1495466678136606942',
+  CHANNELS: [
+    '1472039728948838495',
+    '1364389127910588507',
+    '1360724826368774224'
+  ],
+ // اسم إيموجي لوقو السيرفر المرفوع في السيرفر (للبادئة والرياكشن)
+  SERVER_LOGO_EMOJI_NAME: 'emoji_70',
+  // رابط مباشر لشعار السيرفر (يظهر على اليمين في إيمبد البوست)
+  SERVER_LOGO_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
+  // ضع روابط الترحيب هنا (مثال: ['https://...', 'https://...'])
+  WELCOME_LINKS: [
+    'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif'
+  ],
+  // ضع رابط بنر/صورة ترحيب ثابتة هنا (اختياري)
+  WELCOME_BANNER_URL: 'https://www.image2url.com/r2/default/gifs/1798279641280-720ee1be-628e-452f-92d7-cc7900517dea.gif'
+};
+const BOOST_MESSAGE_TYPES = new Set([
+  MessageType.GuildBoost,
+  MessageType.GuildBoostTier1,
+  MessageType.GuildBoostTier2,
+  MessageType.GuildBoostTier3
+]);
+
+function isSnowflake(id) {
+  return typeof id === 'string' && /^\d{17,20}$/.test(id.trim());
+}
+
+function getBoostLevelText(level) {
+  if (!level) return 'المستوى 0';
+  return `المستوى ${level}`;
+}
+
+function resolveLogoEmoji(guild) {
+  if (!guild || !CONFIG.SERVER_LOGO_EMOJI_NAME) return null;
+  const target = CONFIG.SERVER_LOGO_EMOJI_NAME.trim().toLowerCase();
+  return guild.emojis.cache.find((e) => e.name && e.name.toLowerCase() === target) || null;
+}
+
+function formatEmojiPrefix(guild) {
+  const emoji = resolveLogoEmoji(guild);
+  if (!emoji) return '•';
+  return emoji.animated ? `<a:${emoji.name}:${emoji.id}>` : `<:${emoji.name}:${emoji.id}>`;
+}
+
+async function sendBoostEmbed(guild, member) {
+  if (!isSnowflake(CONFIG.BOOST_CHANNEL_ID) || !member) return;
+  const channel = await guild.channels.fetch(CONFIG.BOOST_CHANNEL_ID).catch(() => null);
+  if (!channel || !channel.isTextBased()) return;
+
+  const badge = formatEmojiPrefix(guild);
+  const displayName = member.displayName || member.user.username;
+
+  const embed = new EmbedBuilder()
+    .setTitle(`${badge} بوست جديد!`)
+    .setColor(CONFIG.THEME_COLOR)
+    .setDescription(
+      [
+        `${badge} شكراً **${displayName}** على دعمك لـ **${CONFIG.SERVER_NAME}**`,
+        `${badge} عدد البوستات: **${guild.premiumSubscriptionCount ?? 0}**`,
+        `${badge} مستوى السيرفر: **${getBoostLevelText(guild.premiumTier)}**`
+      ].join('\n')
+    )
+    .setTimestamp();
+
+  if (CONFIG.SERVER_LOGO_URL && CONFIG.SERVER_LOGO_URL.trim()) {
+    embed.setThumbnail(CONFIG.SERVER_LOGO_URL.trim());
+  }
+
+  await channel
+    .send({
+      content: `<@${member.id}>`,
+      embeds: [embed]
+    })
+    .catch(() => {});
+}
+
+function initWelcomeBoostSystem(client) {
+  if (client.__welcomeBoostInitialized) return;
+  client.__welcomeBoostInitialized = true;
+
+  const recentBoostAlerts = new Map();
+
+  function shouldSkipDuplicateBoost(userId) {
+    const now = Date.now();
+    const last = recentBoostAlerts.get(userId) || 0;
+    if (now - last < 15000) return true;
+    recentBoostAlerts.set(userId, now);
+    return false;
+  }
+
+  client.on('guildMemberAdd', async (member) => {
+    if (!isSnowflake(CONFIG.WELCOME_CHANNEL_ID)) return;
+    const channel = await member.guild.channels.fetch(CONFIG.WELCOME_CHANNEL_ID).catch(() => null);
+    if (!channel || !channel.isTextBased()) return;
+
+    const badge = formatEmojiPrefix(member.guild);
+    const memberNumber = member.guild.memberCount;
+    const roomsList = CONFIG.CHANNELS.filter(isSnowflake)
+      .map((id) => `${badge} ➔ <#${id}>`)
+      .join('\n');
+
+    const linksList = (CONFIG.WELCOME_LINKS || [])
+      .filter((u) => typeof u === 'string' && u.trim())
+      .map((u) => `${badge} ${u.trim()}`)
+      .join('\n');
+
+    const descriptionLines = [
+      `${badge} حياك الله <@${member.id}> في **${CONFIG.SERVER_NAME}**`,
+      `${badge} نورت السيرفر، أنت العضو رقم **${memberNumber}**`,
+      '',
+      `${badge} **لا تنسى تشوف:**`,
+      roomsList || '—'
+    ];
+
+    if (linksList) {
+      descriptionLines.push('', `${badge} **روابط مهمة:**`, linksList);
+    }
+
+    descriptionLines.push('', `${badge} نتمنى لك وقت ممتع`);
+
+    const embed = new EmbedBuilder()
+      .setTitle(`${badge} عضو جديد في ${CONFIG.SERVER_NAME}`)
+      .setColor(CONFIG.THEME_COLOR)
+      .setDescription(descriptionLines.join('\n'))
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+      .setTimestamp();
+
+    if (CONFIG.WELCOME_BANNER_URL && CONFIG.WELCOME_BANNER_URL.trim()) {
+      embed.setImage(CONFIG.WELCOME_BANNER_URL.trim());
+    }
+
+    const msg = await channel
+      .send({
+        content: `<@${member.id}>`,
+        embeds: [embed]
+      })
+      .catch(() => null);
+
+    const logoEmoji = resolveLogoEmoji(member.guild);
+    if (msg && logoEmoji) {
+      await msg.react(logoEmoji.id).catch(() => {});
+    }
+  });
+
+  client.on('guildMemberUpdate', async (oldMember, newMember) => {
+    const hadBoost = Boolean(oldMember.premiumSince);
+    const hasBoost = Boolean(newMember.premiumSince);
+    const increasedCount =
+      (newMember.premiumSinceTimestamp || 0) > (oldMember.premiumSinceTimestamp || 0);
+
+    if (!hasBoost || (hadBoost && !increasedCount)) return;
+    if (shouldSkipDuplicateBoost(newMember.id)) return;
+
+    await sendBoostEmbed(newMember.guild, newMember);
+  });
+
+  client.on('messageCreate', async (message) => {
+    if (!message.guild || !BOOST_MESSAGE_TYPES.has(message.type)) return;
+    const member =
+      message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
+    if (!member) return;
+    if (shouldSkipDuplicateBoost(member.id)) return;
+
+    await sendBoostEmbed(message.guild, member);
+  });
+}
+
+module.exports = { initWelcomeBoostSystem };
