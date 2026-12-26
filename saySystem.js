@@ -5,6 +5,7 @@ const {
   ChannelType,
   EmbedBuilder,
   ModalBuilder,
+  PermissionsBitField,
   StringSelectMenuBuilder,
   TextInputBuilder,
   TextInputStyle
@@ -241,7 +242,7 @@ function initSaySystem(client) {
         .setCustomId('titanium_say_text')
         .setLabel('الرسالة')
         .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('اكتب الرسالة هنا...')
+        .setPlaceholder('اكتب الرسالة هنا... (يدعم @everyone و <@ID> و <@&RoleID>)')
         .setRequired(true)
         .setMaxLength(2000);
 
@@ -452,7 +453,7 @@ function initSaySystem(client) {
       return;
     }
 
-    // إرسال الرسالة
+    // إرسال الرسالة مع دعم المنشن
     if (interaction.isButton() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.SEND_BTN}:`)) {
       if (!hasAllowedRole(interaction.member)) {
         return interaction.reply({ content: '❌ هذا النظام للرتب المسموحة فقط.', ephemeral: true }).catch(() => {});
@@ -474,13 +475,34 @@ function initSaySystem(client) {
         return interaction.reply({ content: '❌ تعذر الوصول للروم المختار.', ephemeral: true }).catch(() => {});
       }
 
-      await targetChannel.send({ content: draft.content });
+      const hasEveryone = /@(everyone|here)/.test(draft.content);
+      const me = interaction.guild.members.me;
+      const hasBotMentionPerm = Boolean(
+        me && targetChannel.permissionsFor?.(me)?.has(PermissionsBitField.Flags.MentionEveryone)
+      );
+
+      const allowedMentions = {
+        parse: hasBotMentionPerm ? ['users', 'roles', 'everyone'] : ['users', 'roles']
+      };
+
+      await targetChannel.send({
+        content: draft.content,
+        allowedMentions
+      });
+
       PENDING_DRAFTS.delete(draftKey);
 
       await interaction.update({
         content: `✅ تم إرسال الرسالة إلى <#${targetChannel.id}>.`,
         components: []
       }).catch(() => {});
+
+      if (hasEveryone && !hasBotMentionPerm) {
+        await interaction.followUp({
+          content: '⚠️ تم إرسال النص، لكن البوت لا يملك صلاحية **Mention Everyone** في هذا الروم فما رنّ `@everyone` / `@here`.',
+          ephemeral: true
+        }).catch(() => {});
+      }
       return;
     }
 
