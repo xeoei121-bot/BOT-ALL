@@ -49,17 +49,16 @@ async function sendBoostEmbed(guild, member) {
   const channel = await guild.channels.fetch(CONFIG.BOOST_CHANNEL_ID).catch(() => null);
   if (!channel || !channel.isTextBased()) return;
 
-  const badge = formatEmojiPrefix(guild);
-  const displayName = member.displayName || member.user.username;
-
   const embed = new EmbedBuilder()
-    .setTitle(`${badge} بوست جديد!`)
+    .setTitle('بوست جديد!')
     .setColor(CONFIG.THEME_COLOR)
     .setDescription(
       [
-        `${badge} شكراً **${displayName}** على دعمك لـ **${CONFIG.SERVER_NAME}**`,
-        `${badge} عدد البوستات: **${guild.premiumSubscriptionCount ?? 0}**`,
-        `${badge} مستوى السيرفر: **${getBoostLevelText(guild.premiumTier)}**`
+        `شكراً <@${member.id}> على دعمك لـ **${CONFIG.SERVER_NAME}**`,
+        `عدد البوستات: **${guild.premiumSubscriptionCount ?? 0}**`,
+        `مستوى السيرفر: **${getBoostLevelText(guild.premiumTier)}**`,
+        '',
+        'الله يرزقك أضعافها'
       ].join('\n')
     )
     .setTimestamp();
@@ -68,12 +67,17 @@ async function sendBoostEmbed(guild, member) {
     embed.setThumbnail(CONFIG.SERVER_LOGO_URL.trim());
   }
 
-  await channel
+  const msg = await channel
     .send({
       content: `<@${member.id}>`,
       embeds: [embed]
     })
-    .catch(() => {});
+    .catch(() => null);
+
+  const logoEmoji = resolveLogoEmoji(guild);
+  if (msg && logoEmoji) {
+    await msg.react(logoEmoji.id).catch(() => {});
+  }
 }
 
 function initWelcomeBoostSystem(client) {
