@@ -74,7 +74,7 @@ function getGuildTextChannels(guild, searchQuery = '') {
 function buildPanelEmbed() {
   const embed = new EmbedBuilder()
     .setColor(TITANIUM_COLOR)
-    .setTitle('لوحة إرسال الرسائل • Titanium')
+    .setTitle('لوحة إرسال الرسائل')
     .setDescription(
       'لإرسال رسائل باسم البوت إلى أي روم:\n\n' +
         '1. اضغط **كتابة رسالة** لفتح نافذة النص.\n' +
