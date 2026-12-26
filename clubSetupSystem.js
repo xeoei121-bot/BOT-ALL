@@ -4,7 +4,10 @@ const {
   ButtonStyle,
   ChannelType,
   EmbedBuilder,
-  PermissionsBitField
+  ModalBuilder,
+  PermissionsBitField,
+  TextInputBuilder,
+  TextInputStyle
 } = require('discord.js');
 
 const CONFIG = {
@@ -22,6 +25,8 @@ const CONFIG = {
   CLUBS_CATEGORY_ID: '1472196530143498240',
   // رول مرجعي لترتيب رول النادي تحته (اختياري)
   ANCHOR_ROLE_ID: '',
+  // رابط اللوقو المباشر (يظهر فوق يمين في الإيمبد)
+  THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
   THEME_COLOR: 0x1b3b32,
   PENDING_TTL_MS: 10 * 60 * 1000
 };
@@ -32,11 +37,31 @@ function isSnowflake(id) {
   return typeof id === 'string' && /^\d{17,20}$/.test(id.trim());
 }
 
+function isValidHttpUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 function hasAllowedRole(member) {
   if (!member) return false;
   if (member.permissions?.has(PermissionsBitField.Flags.Administrator)) return true;
   if (!CONFIG.ALLOWED_ROLE_IDS.length) return false;
   return member.roles.cache.some((r) => CONFIG.ALLOWED_ROLE_IDS.includes(r.id));
+}
+
+function extractUserIds(text) {
+  const matches = [...(text || '').matchAll(/<@!?(\d{17,20})>/g)];
+  const ids = matches.map((m) => m[1]);
+
+  // دعم إدخال IDs مباشرة لو كتبها المستخدم في نافذة الإضافة
+  const rawIds = [...(text || '').matchAll(/\b(\d{17,20})\b/g)].map((m) => m[1]);
+
+  return [...new Set([...ids, ...rawIds])];
 }
 
 function parseClubMessage(content) {
@@ -52,9 +77,7 @@ function parseClubMessage(content) {
     .trim()
     .slice(0, 90);
 
-  const mentionMatches = [...(content || '').matchAll(/<@!?(\d{17,20})>/g)];
-  const playerIds = [...new Set(mentionMatches.map((m) => m[1]))];
-
+  const playerIds = extractUserIds(content);
   return { clubName, playerIds };
 }
 
@@ -65,6 +88,55 @@ function cleanupPendingSetups() {
       pendingSetups.delete(key);
     }
   }
+}
+
+function buildPreviewEmbed(setup) {
+  const mentionsText = setup.playerIds.length
+    ? setup.playerIds.map((id) => `<@${id}>`).join(' ')
+    : 'لا يوجد';
+
+  // مراعاة حد وصف الإيمبد في ديسكورد
+  const safeMentions =
+    mentionsText.length > 1500 ? `${mentionsText.slice(0, 1490)}...` : mentionsText;
+
+  const embed = new EmbedBuilder()
+    .setColor(CONFIG.THEME_COLOR)
+    .setTitle('معاينة اعتماد النادي')
+    .setDescription(
+      [
+        `**اسم النادي:** ${setup.clubName}`,
+        `**عدد اللاعبين المستخرجين:** ${setup.playerIds.length}`,
+        `**اللاعبون:** ${safeMentions}`,
+        `**الروم الصوتي:** \`${setup.clubName}\``,
+        `**الصلاحيات:** ارقد وامن لا تشيل هم بضيف الصلاحيات للروم وبعطي كل لاعب روله`
+      ].join('\n')
+    )
+    .setFooter({ text: 'اضغط إضافة لتعديل اللاعبين أو اعتماد لتنفيذ الإنشاء' });
+
+  if (isValidHttpUrl(CONFIG.THUMBNAIL_URL)) {
+    embed.setThumbnail(CONFIG.THUMBNAIL_URL.trim());
+  }
+
+  return embed;
+}
+
+function buildPreviewComponents(setupId) {
+  const confirmBtn = new ButtonBuilder()
+    .setCustomId(`club_confirm:${setupId}`)
+    .setLabel('اعتماد')
+    .setStyle(ButtonStyle.Success);
+
+  const addPlayerBtn = new ButtonBuilder()
+    .setCustomId(`club_add:${setupId}`)
+    .setLabel('إضافة')
+    .setStyle(ButtonStyle.Secondary);
+
+  const cancelBtn = new ButtonBuilder()
+    .setCustomId(`club_cancel:${setupId}`)
+    .setLabel('إلغاء')
+    .setStyle(ButtonStyle.Danger);
+
+  return [new ActionRowBuilder().addComponents(confirmBtn, addPlayerBtn, cancelBtn)];
 }
 
 async function applyClubSetup(guild, setup) {
@@ -126,8 +198,8 @@ async function applyClubSetup(guild, setup) {
     });
   }
 
-  // 3) إيجاد أو إنشاء الروم الصوتي للنادي
-  const vcName = `${clubName} VC`.slice(0, 100);
+  // 3) إيجاد أو إنشاء الروم الصوتي بنفس اسم النادي فقط (بدون VC)
+  const vcName = clubName.slice(0, 100);
   const categoryId = isSnowflake(CONFIG.CLUBS_CATEGORY_ID) ? CONFIG.CLUBS_CATEGORY_ID : undefined;
 
   let voiceChannel = guild.channels.cache.find(
@@ -149,7 +221,7 @@ async function applyClubSetup(guild, setup) {
     await voiceChannel.permissionOverwrites.set(overwrites).catch(() => {});
   }
 
-  // 4) إعطاء رول النادي لجميع اللاعبين المستخرجين
+  // 4) إعطاء رول النادي لجميع اللاعبين المستخرجين والمضافين
   let assignedCount = 0;
   const missingIds = [];
   const failedIds = [];
@@ -222,100 +294,144 @@ function initClubSetupSystem(client) {
     cleanupPendingSetups();
 
     const setupId = `${message.author.id}_${Date.now()}`;
-    pendingSetups.set(setupId, {
+    const setup = {
       authorId: message.author.id,
       guildId: message.guild.id,
       clubName,
       playerIds,
       expiresAt: Date.now() + CONFIG.PENDING_TTL_MS
-    });
-
-    const embed = new EmbedBuilder()
-      .setColor(CONFIG.THEME_COLOR)
-      .setTitle('معاينة اعتماد النادي')
-      .setDescription(
-        [
-          `**اسم النادي:** ${clubName}`,
-          `**عدد اللاعبين المستخرجين:** ${playerIds.length}`,
-          `**الروم الصوتي:** \`${clubName} VC\``,
-          `**الصلاحيات:** \`@everyone\` يشوف فقط (بدون دخول) • رول النادي (دخول + تكلم + سماع)`
-        ].join('\n')
-      )
-      .setFooter({ text: 'اضغط اعتماد لتنفيذ الإنشاء وتوزيع الرول' });
-
-    const confirmBtn = new ButtonBuilder()
-      .setCustomId(`club_confirm:${setupId}`)
-      .setLabel('اعتماد')
-      .setStyle(ButtonStyle.Success);
-
-    const cancelBtn = new ButtonBuilder()
-      .setCustomId(`club_cancel:${setupId}`)
-      .setLabel('إلغاء')
-      .setStyle(ButtonStyle.Danger);
+    };
+    pendingSetups.set(setupId, setup);
 
     await message.reply({
-      embeds: [embed],
-      components: [new ActionRowBuilder().addComponents(confirmBtn, cancelBtn)]
+      embeds: [buildPreviewEmbed(setup)],
+      components: buildPreviewComponents(setupId)
     }).catch(() => {});
   });
 
   client.on('interactionCreate', async (interaction) => {
-    if (!interaction.isButton() || !interaction.guild) return;
+    if (!interaction.guild) return;
 
-    const [action, setupId] = interaction.customId.split(':');
-    if (action !== 'club_confirm' && action !== 'club_cancel') return;
+    // فتح نافذة إضافة لاعب/لاعبين
+    if (interaction.isButton()) {
+      const [action, setupId] = interaction.customId.split(':');
+      if (!['club_confirm', 'club_add', 'club_cancel'].includes(action)) return;
 
-    const setup = pendingSetups.get(setupId);
-    if (!setup || Date.now() > setup.expiresAt) {
-      pendingSetups.delete(setupId);
-      return interaction.reply({ content: '❌ انتهت صلاحية المعاينة.', ephemeral: true }).catch(() => {});
-    }
-
-    if (setup.authorId !== interaction.user.id && !hasAllowedRole(interaction.member)) {
-      return interaction.reply({ content: '❌ هذه المعاينة ليست لك.', ephemeral: true }).catch(() => {});
-    }
-
-    if (action === 'club_cancel') {
-      pendingSetups.delete(setupId);
-      return interaction.update({ content: '🗑️ تم إلغاء اعتماد النادي.', embeds: [], components: [] }).catch(() => {});
-    }
-
-    await interaction.deferUpdate().catch(() => {});
-
-    try {
-      const result = await applyClubSetup(interaction.guild, setup);
-      pendingSetups.delete(setupId);
-
-      const notes = [];
-      if (result.missingIds.length) {
-        notes.push(`⚠️ أعضاء غير موجودين في السيرفر: ${result.missingIds.map((id) => `<@${id}>`).join(', ')}`);
-      }
-      if (result.failedIds.length) {
-        notes.push(`⚠️ تعذر إعطاء الرول لـ: ${result.failedIds.map((id) => `<@${id}>`).join(', ')} (تحقق من ترتيب رول البوت)`);
+      const setup = pendingSetups.get(setupId);
+      if (!setup || Date.now() > setup.expiresAt) {
+        pendingSetups.delete(setupId);
+        return interaction.reply({ content: '❌ انتهت صلاحية المعاينة.', ephemeral: true }).catch(() => {});
       }
 
-      const doneEmbed = new EmbedBuilder()
-        .setColor(CONFIG.THEME_COLOR)
-        .setTitle('✅ تم اعتماد النادي بنجاح')
-        .setDescription(
-          [
-            `**النادي:** ${setup.clubName}`,
-            `**الرول:** <@&${result.clubRole.id}>`,
-            `**الروم الصوتي:** <#${result.voiceChannel.id}>`,
-            `**تم إعطاء الرول لـ:** ${result.assignedCount} / ${setup.playerIds.length} لاعب`,
-            notes.length ? `\n${notes.join('\n')}` : ''
-          ]
-            .filter(Boolean)
-            .join('\n')
-        );
+      if (setup.authorId !== interaction.user.id && !hasAllowedRole(interaction.member)) {
+        return interaction.reply({ content: '❌ هذه المعاينة ليست لك.', ephemeral: true }).catch(() => {});
+      }
 
-      await interaction.editReply({ embeds: [doneEmbed], components: [] }).catch(() => {});
-    } catch (err) {
-      await interaction.editReply({
-        content: `❌ حدث خطأ أثناء التنفيذ: ${err?.message || 'غير معروف'}`,
-        embeds: [],
-        components: []
+      if (action === 'club_cancel') {
+        pendingSetups.delete(setupId);
+        return interaction.update({ content: '🗑️ تم إلغاء اعتماد النادي.', embeds: [], components: [] }).catch(() => {});
+      }
+
+      if (action === 'club_add') {
+        const modal = new ModalBuilder()
+          .setCustomId(`club_add_modal:${setupId}`)
+          .setTitle('إضافة لاعب للنادي');
+
+        const input = new TextInputBuilder()
+          .setCustomId('players_input')
+          .setLabel('منشن اللاعب أو الآيدي (يمكن أكثر من واحد)')
+          .setStyle(TextInputStyle.Paragraph)
+          .setPlaceholder('<@123456789012345678> أو 123456789012345678')
+          .setRequired(true);
+
+        modal.addComponents(new ActionRowBuilder().addComponents(input));
+        return interaction.showModal(modal).catch(() => {});
+      }
+
+      if (action === 'club_confirm') {
+        await interaction.deferUpdate().catch(() => {});
+
+        try {
+          const result = await applyClubSetup(interaction.guild, setup);
+          pendingSetups.delete(setupId);
+
+          const notes = [];
+          if (result.missingIds.length) {
+            notes.push(`⚠️ أعضاء غير موجودين في السيرفر: ${result.missingIds.map((id) => `<@${id}>`).join(', ')}`);
+          }
+          if (result.failedIds.length) {
+            notes.push(`⚠️ تعذر إعطاء الرول لـ: ${result.failedIds.map((id) => `<@${id}>`).join(', ')} (تحقق من ترتيب رول البوت)`);
+          }
+
+          const doneEmbed = new EmbedBuilder()
+            .setColor(CONFIG.THEME_COLOR)
+            .setTitle('✅ تم اعتماد النادي بنجاح')
+            .setDescription(
+              [
+                `**النادي:** ${setup.clubName}`,
+                `**الرول:** <@&${result.clubRole.id}>`,
+                `**الروم الصوتي:** <#${result.voiceChannel.id}>`,
+                `**تم إعطاء الرول لـ:** ${result.assignedCount} / ${setup.playerIds.length} لاعب`,
+                notes.length ? `\n${notes.join('\n')}` : ''
+              ]
+                .filter(Boolean)
+                .join('\n')
+            );
+
+          if (isValidHttpUrl(CONFIG.THUMBNAIL_URL)) {
+            doneEmbed.setThumbnail(CONFIG.THUMBNAIL_URL.trim());
+          }
+
+          await interaction.editReply({ embeds: [doneEmbed], components: [] }).catch(() => {});
+        } catch (err) {
+          await interaction.editReply({
+            content: `❌ حدث خطأ أثناء التنفيذ: ${err?.message || 'غير معروف'}`,
+            embeds: [],
+            components: []
+          }).catch(() => {});
+        }
+      }
+      return;
+    }
+
+    // حفظ اللاعبين المضافين وتحديث المعاينة
+    if (interaction.isModalSubmit()) {
+      const [action, setupId] = interaction.customId.split(':');
+      if (action !== 'club_add_modal') return;
+
+      const setup = pendingSetups.get(setupId);
+      if (!setup || Date.now() > setup.expiresAt) {
+        pendingSetups.delete(setupId);
+        return interaction.reply({ content: '❌ انتهت صلاحية المعاينة.', ephemeral: true }).catch(() => {});
+      }
+
+      const rawValue = interaction.fields.getTextInputValue('players_input');
+      const addedIds = extractUserIds(rawValue);
+
+      if (!addedIds.length) {
+        return interaction.reply({ content: '❌ لم يتم العثور على منشن أو آيدي صحيح.', ephemeral: true }).catch(() => {});
+      }
+
+      const beforeCount = setup.playerIds.length;
+      setup.playerIds = [...new Set([...setup.playerIds, ...addedIds])];
+      const newCount = setup.playerIds.length - beforeCount;
+
+      await interaction.update({
+        embeds: [buildPreviewEmbed(setup)],
+        components: buildPreviewComponents(setupId)
       }).catch(() => {});
+
+      if (newCount > 0) {
+        await interaction.followUp({
+          content: `✅ تمت إضافة ${newCount} لاعب جديد للمعاينة.`,
+          ephemeral: true
+        }).catch(() => {});
+      } else {
+        await interaction.followUp({
+          content: 'ℹ️ اللاعبون المدخلون موجودون مسبقاً في القائمة.',
+          ephemeral: true
+        }).catch(() => {});
+      }
     }
   });
 }
