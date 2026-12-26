@@ -325,6 +325,8 @@ const { initMoveSystem } = require('./moveSystem');
 const { initClubsSystem } = require('./clubsSystem');
 const { initWelcomeBoostSystem } = require('./welcomeBoostSystem');
 const { initSaySystem } = require("./saySystem");
+const { initClubSetupSystem } = require('./clubSetupSystem');
+initClubSetupSystem(client);
 initSaySystem(client);
 initWelcomeBoostSystem(client);
 initWinsSystem(client);
