@@ -10,13 +10,9 @@ const CONFIG = {
     '1364389127910588507',
     '1360724826368774224'
   ],
-  // اسم إيموجي لوقو السيرفر المرفوع في السيرفر (للعنوان والرياكشن)
   SERVER_LOGO_EMOJI_NAME: 'emoji_70',
-  // رابط مباشر لشعار السيرفر في أعلى يمين إيمبد الترحيب
   WELCOME_THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
-  // رابط مباشر لشعار السيرفر في إيمبد البوست
   SERVER_LOGO_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
-  // رابط بنر/صورة الترحيب في الأسفل
   WELCOME_BANNER_URL: 'https://www.image2url.com/r2/default/gifs/1798279641280-720ee1be-628e-452f-92d7-cc7900517dea.gif'
 };
 
@@ -166,4 +162,3 @@ function initWelcomeBoostSystem(client) {
 }
 
 module.exports = { initWelcomeBoostSystem };
-```[cite: 3, 5]
