@@ -23,6 +23,7 @@ const ALLOWED_ROLE_IDS = [
 
 const PANEL_CUSTOM_IDS = {
   OPEN_MODAL: 'titanium_say_panel_open',
+  EDIT_MODAL_BTN: 'titanium_say_edit_btn',
   PAGE_SELECT: 'titanium_say_page_select',
   PREV_PAGE: 'titanium_say_prev_page',
   NEXT_PAGE: 'titanium_say_next_page',
@@ -79,7 +80,7 @@ function buildPanelEmbed() {
       'لإرسال رسائل باسم البوت إلى أي روم:\n\n' +
         '1. اضغط **كتابة رسالة** لفتح نافذة النص.\n' +
         '2. تنقّل بين الصفحات (أو ابحث) واختر الروم.\n' +
-        '3. اضغط **إرسال** للتأكيد.'
+        '3. راجع أو عدّل النص ثم اضغط **إرسال** للتأكيد.'
     )
     .setFooter({ text: 'Titanium' });
 
@@ -156,6 +157,11 @@ function buildDraftComponents(draftKey, draft, guild) {
     .setLabel('بحث')
     .setStyle(ButtonStyle.Secondary);
 
+  const editBtn = new ButtonBuilder()
+    .setCustomId(`${PANEL_CUSTOM_IDS.EDIT_MODAL_BTN}:${draftKey}`)
+    .setLabel('تعديل الرسالة')
+    .setStyle(ButtonStyle.Primary);
+
   const sendBtn = new ButtonBuilder()
     .setCustomId(`${PANEL_CUSTOM_IDS.SEND_BTN}:${draftKey}`)
     .setLabel('إرسال')
@@ -173,7 +179,7 @@ function buildDraftComponents(draftKey, draft, guild) {
     components: [
       new ActionRowBuilder().addComponents(selectMenu),
       new ActionRowBuilder().addComponents(prevBtn, nextBtn, searchBtn),
-      new ActionRowBuilder().addComponents(sendBtn, cancelBtn)
+      new ActionRowBuilder().addComponents(editBtn, sendBtn, cancelBtn)
     ]
   };
 }
@@ -206,7 +212,7 @@ function initSaySystem(client) {
 
     cleanupExpiredDrafts();
 
-    // فتح نافذة كتابة الرسالة
+    // فتح نافذة كتابة الرسالة لأول مرة
     if (interaction.isButton() && interaction.customId === PANEL_CUSTOM_IDS.OPEN_MODAL) {
       if (interaction.channelId !== SAY_CHANNEL_ID) {
         return interaction.reply({ content: '❌ هذه اللوحة تعمل في الروم المحدد فقط.', ephemeral: true }).catch(() => {});
@@ -244,7 +250,37 @@ function initSaySystem(client) {
       return;
     }
 
-    // استلام النص وفتح صفحة الرومات الأولى
+    // فتح نافذة تعديل الرسالة مع إبقاء النص الحالي
+    if (interaction.isButton() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.EDIT_MODAL_BTN}:`)) {
+      if (!hasAllowedRole(interaction.member)) {
+        return interaction.reply({ content: '❌ هذا النظام للرتب المسموحة فقط.', ephemeral: true }).catch(() => {});
+      }
+
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const modal = new ModalBuilder()
+        .setCustomId(`titanium_say_edit_modal:${draftKey}`)
+        .setTitle('تعديل الرسالة');
+
+      const input = new TextInputBuilder()
+        .setCustomId('titanium_say_text')
+        .setLabel('الرسالة')
+        .setStyle(TextInputStyle.Paragraph)
+        .setValue((draft.content || '').slice(0, 2000))
+        .setRequired(true)
+        .setMaxLength(2000);
+
+      modal.addComponents(new ActionRowBuilder().addComponents(input));
+      await interaction.showModal(modal).catch(() => {});
+      return;
+    }
+
+    // استلام النص الجديد وفتح صفحة الرومات الأولى
     if (interaction.isModalSubmit() && interaction.customId.startsWith('titanium_say_modal:')) {
       if (!hasAllowedRole(interaction.member)) {
         return interaction.reply({ content: '❌ هذا النظام للرتب المسموحة فقط.', ephemeral: true }).catch(() => {});
@@ -272,6 +308,35 @@ function initSaySystem(client) {
         content: buildDraftMessageContent(draft, built.totalPages, built.page),
         components: built.components,
         ephemeral: true
+      }).catch(() => {});
+      return;
+    }
+
+    // حفظ التعديل وتحديث رسالة المسودة نفسها (بنفس الروم والصفحة المختارة)
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('titanium_say_edit_modal:')) {
+      if (!hasAllowedRole(interaction.member)) {
+        return interaction.reply({ content: '❌ هذا النظام للرتب المسموحة فقط.', ephemeral: true }).catch(() => {});
+      }
+
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const text = interaction.fields.getTextInputValue('titanium_say_text').trim();
+      if (!text) {
+        return interaction.reply({ content: '❌ لا يمكن حفظ رسالة فارغة.', ephemeral: true }).catch(() => {});
+      }
+
+      draft.content = text;
+      draft.expiresAt = Date.now() + DRAFT_TTL_MS;
+
+      const built = buildDraftComponents(draftKey, draft, interaction.guild);
+      await interaction.update({
+        content: buildDraftMessageContent(draft, built.totalPages, built.page),
+        components: built.components
       }).catch(() => {});
       return;
     }
