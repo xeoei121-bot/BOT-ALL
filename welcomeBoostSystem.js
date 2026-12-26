@@ -15,7 +15,7 @@ const CONFIG = {
   BOOST_HEART_EMOJI_NAME: 'boost_heart',
   // مرجع رابط القلب المتحرك (لا يظهر كصورة بجانب النص في Discord؛ يُستخدم فقط كأيقونة تذييل إن أردت)
   BOOST_HEART_URL: '',
-  WELCOME_THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
+  WELCOME_THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
   SERVER_LOGO_URL: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
   WELCOME_BANNER_URL: 'https://www.image2url.com/r2/default/gifs/1798279641280-720ee1be-628e-452f-92d7-cc7900517dea.gif'
 };
