@@ -11,6 +11,10 @@ const CONFIG = {
     '1360724826368774224'
   ],
   SERVER_LOGO_EMOJI_NAME: 'emoji_70',
+  // اسم إيموجي القلب المتحرك المرفوع في السيرفر (يظهر بجانب "الله يرزقك أضعافها")
+  BOOST_HEART_EMOJI_NAME: 'boost_heart',
+  // مرجع رابط القلب المتحرك (لا يظهر كصورة بجانب النص في Discord؛ يُستخدم فقط كأيقونة تذييل إن أردت)
+  BOOST_HEART_URL: '',
   WELCOME_THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
   SERVER_LOGO_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
   WELCOME_BANNER_URL: 'https://www.image2url.com/r2/default/gifs/1798279641280-720ee1be-628e-452f-92d7-cc7900517dea.gif'
@@ -32,22 +36,36 @@ function getBoostLevelText(level) {
   return `المستوى ${level}`;
 }
 
-function resolveLogoEmoji(guild) {
-  if (!guild || !CONFIG.SERVER_LOGO_EMOJI_NAME) return null;
-  const target = CONFIG.SERVER_LOGO_EMOJI_NAME.trim().toLowerCase();
+function resolveGuildEmojiByName(guild, name) {
+  if (!guild || !name) return null;
+  const target = name.trim().toLowerCase();
   return guild.emojis.cache.find((e) => e.name && e.name.toLowerCase() === target) || null;
+}
+
+function formatEmojiTag(emoji, fallback = '') {
+  if (!emoji) return fallback;
+  return emoji.animated ? `<a:${emoji.name}:${emoji.id}>` : `<:${emoji.name}:${emoji.id}>`;
+}
+
+function resolveLogoEmoji(guild) {
+  return resolveGuildEmojiByName(guild, CONFIG.SERVER_LOGO_EMOJI_NAME);
 }
 
 function formatEmojiPrefix(guild) {
   const emoji = resolveLogoEmoji(guild);
-  if (!emoji) return '•';
-  return emoji.animated ? `<a:${emoji.name}:${emoji.id}>` : `<:${emoji.name}:${emoji.id}>`;
+  return formatEmojiTag(emoji, '•');
 }
 
 async function sendBoostEmbed(guild, member) {
   if (!isSnowflake(CONFIG.BOOST_CHANNEL_ID) || !member) return;
   const channel = await guild.channels.fetch(CONFIG.BOOST_CHANNEL_ID).catch(() => null);
   if (!channel || !channel.isTextBased()) return;
+
+  const heartEmoji = resolveGuildEmojiByName(guild, CONFIG.BOOST_HEART_EMOJI_NAME);
+  const heartTag = formatEmojiTag(heartEmoji, '');
+  const blessingLine = heartTag
+    ? `الله يرزقك أضعافها ${heartTag}`
+    : 'الله يرزقك أضعافها';
 
   const embed = new EmbedBuilder()
     .setTitle('بوست جديد!')
@@ -58,10 +76,17 @@ async function sendBoostEmbed(guild, member) {
         `عدد البوستات: **${guild.premiumSubscriptionCount ?? 0}**`,
         `مستوى السيرفر: **${getBoostLevelText(guild.premiumTier)}**`,
         '',
-        'الله يرزقك أضعافها'
+        blessingLine
       ].join('\n')
     )
     .setTimestamp();
+
+  if (CONFIG.BOOST_HEART_URL && CONFIG.BOOST_HEART_URL.trim()) {
+    embed.setFooter({
+      text: CONFIG.SERVER_NAME,
+      iconURL: CONFIG.BOOST_HEART_URL.trim()
+    });
+  }
 
   if (CONFIG.SERVER_LOGO_URL && CONFIG.SERVER_LOGO_URL.trim()) {
     embed.setThumbnail(CONFIG.SERVER_LOGO_URL.trim());
