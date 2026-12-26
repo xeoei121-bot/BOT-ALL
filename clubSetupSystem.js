@@ -24,9 +24,9 @@ const CONFIG = {
   // كاتيجوري الرومات الصوتية للأندية (اتركه فارغاً لو تبيه ينشئه بدون كاتيجوري)
   CLUBS_CATEGORY_ID: '1472196530143498240',
   // رول مرجعي لترتيب رول النادي تحته (اختياري)
-  ANCHOR_ROLE_ID: '',
+  ANCHOR_ROLE_ID: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
   // رابط اللوقو المباشر (يظهر فوق يمين في الإيمبد)
-  THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
+  THUMBNAIL_URL: '',
   THEME_COLOR: 0x1b3b32,
   PENDING_TTL_MS: 10 * 60 * 1000
 };
@@ -91,13 +91,13 @@ function cleanupPendingSetups() {
 }
 
 function buildPreviewEmbed(setup) {
-  const mentionsText = setup.playerIds.length
-    ? setup.playerIds.map((id) => `<@${id}>`).join(' ')
+  const mentionsList = setup.playerIds.length
+    ? setup.playerIds.map((id, idx) => `${idx + 1}. <@${id}>`).join('\n')
     : 'لا يوجد';
 
   // مراعاة حد وصف الإيمبد في ديسكورد
   const safeMentions =
-    mentionsText.length > 1500 ? `${mentionsText.slice(0, 1490)}...` : mentionsText;
+    mentionsList.length > 1500 ? `${mentionsList.slice(0, 1490)}...` : mentionsList;
 
   const embed = new EmbedBuilder()
     .setColor(CONFIG.THEME_COLOR)
@@ -106,12 +106,12 @@ function buildPreviewEmbed(setup) {
       [
         `**اسم النادي:** ${setup.clubName}`,
         `**عدد اللاعبين المستخرجين:** ${setup.playerIds.length}`,
-        `**اللاعبون:** ${safeMentions}`,
+        `**اللاعبون:**\n${safeMentions}`,
         `**الروم الصوتي:** \`${setup.clubName}\``,
         `**الصلاحيات:** ارقد وامن لا تشيل هم بضيف الصلاحيات للروم وبعطي كل لاعب روله`
       ].join('\n')
     )
-    .setFooter({ text: 'اضغط إضافة لتعديل اللاعبين أو اعتماد لتنفيذ الإنشاء' });
+    .setFooter({ text: 'Titanium' });
 
   if (isValidHttpUrl(CONFIG.THUMBNAIL_URL)) {
     embed.setThumbnail(CONFIG.THUMBNAIL_URL.trim());
