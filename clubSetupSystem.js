@@ -4,10 +4,9 @@ const {
   ButtonStyle,
   ChannelType,
   EmbedBuilder,
-  ModalBuilder,
+  MessageFlags,
   PermissionsBitField,
-  TextInputBuilder,
-  TextInputStyle
+  UserSelectMenuBuilder
 } = require('discord.js');
 
 const CONFIG = {
@@ -24,9 +23,9 @@ const CONFIG = {
   // كاتيجوري الرومات الصوتية للأندية (اتركه فارغاً لو تبيه ينشئه بدون كاتيجوري)
   CLUBS_CATEGORY_ID: '1472196530143498240',
   // رول مرجعي لترتيب رول النادي تحته (اختياري)
-  ANCHOR_ROLE_ID: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
+  ANCHOR_ROLE_ID: '',
   // رابط اللوقو المباشر (يظهر فوق يمين في الإيمبد)
-  THUMBNAIL_URL: '',
+  THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798286799297-98d4c1e7-0a72-4acb-9d1f-2cf747a47728.gif',
   THEME_COLOR: 0x1b3b32,
   PENDING_TTL_MS: 10 * 60 * 1000
 };
@@ -57,10 +56,7 @@ function hasAllowedRole(member) {
 function extractUserIds(text) {
   const matches = [...(text || '').matchAll(/<@!?(\d{17,20})>/g)];
   const ids = matches.map((m) => m[1]);
-
-  // دعم إدخال IDs مباشرة لو كتبها المستخدم في نافذة الإضافة
   const rawIds = [...(text || '').matchAll(/\b(\d{17,20})\b/g)].map((m) => m[1]);
-
   return [...new Set([...ids, ...rawIds])];
 }
 
@@ -95,7 +91,6 @@ function buildPreviewEmbed(setup) {
     ? setup.playerIds.map((id, idx) => `${idx + 1}. <@${id}>`).join('\n')
     : 'لا يوجد';
 
-  // مراعاة حد وصف الإيمبد في ديسكورد
   const safeMentions =
     mentionsList.length > 1500 ? `${mentionsList.slice(0, 1490)}...` : mentionsList;
 
@@ -297,22 +292,27 @@ function initClubSetupSystem(client) {
     const setup = {
       authorId: message.author.id,
       guildId: message.guild.id,
+      channelId: message.channel.id,
       clubName,
       playerIds,
       expiresAt: Date.now() + CONFIG.PENDING_TTL_MS
     };
     pendingSetups.set(setupId, setup);
 
-    await message.reply({
+    const previewMsg = await message.reply({
       embeds: [buildPreviewEmbed(setup)],
       components: buildPreviewComponents(setupId)
-    }).catch(() => {});
+    }).catch(() => null);
+
+    if (previewMsg) {
+      setup.previewMessageId = previewMsg.id;
+    }
   });
 
   client.on('interactionCreate', async (interaction) => {
     if (!interaction.guild) return;
 
-    // فتح نافذة إضافة لاعب/لاعبين
+    // فتح خانة البحث واختيار اللاعبين
     if (interaction.isButton()) {
       const [action, setupId] = interaction.customId.split(':');
       if (!['club_confirm', 'club_add', 'club_cancel'].includes(action)) return;
@@ -320,32 +320,40 @@ function initClubSetupSystem(client) {
       const setup = pendingSetups.get(setupId);
       if (!setup || Date.now() > setup.expiresAt) {
         pendingSetups.delete(setupId);
-        return interaction.reply({ content: '❌ انتهت صلاحية المعاينة.', ephemeral: true }).catch(() => {});
+        return interaction.reply({
+          content: '❌ انتهت صلاحية المعاينة.',
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
       }
 
       if (setup.authorId !== interaction.user.id && !hasAllowedRole(interaction.member)) {
-        return interaction.reply({ content: '❌ هذه المعاينة ليست لك.', ephemeral: true }).catch(() => {});
+        return interaction.reply({
+          content: '❌ هذه المعاينة ليست لك.',
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
       }
 
       if (action === 'club_cancel') {
         pendingSetups.delete(setupId);
-        return interaction.update({ content: '🗑️ تم إلغاء اعتماد النادي.', embeds: [], components: [] }).catch(() => {});
+        return interaction.update({
+          content: '🗑️ تم إلغاء اعتماد النادي.',
+          embeds: [],
+          components: []
+        }).catch(() => {});
       }
 
       if (action === 'club_add') {
-        const modal = new ModalBuilder()
-          .setCustomId(`club_add_modal:${setupId}`)
-          .setTitle('إضافة لاعب للنادي');
+        const userSelect = new UserSelectMenuBuilder()
+          .setCustomId(`club_add_select:${setupId}`)
+          .setPlaceholder('ابحث عن اللاعب أو اختره من القائمة...')
+          .setMinValues(1)
+          .setMaxValues(10);
 
-        const input = new TextInputBuilder()
-          .setCustomId('players_input')
-          .setLabel('منشن اللاعب أو الآيدي (يمكن أكثر من واحد)')
-          .setStyle(TextInputStyle.Paragraph)
-          .setPlaceholder('<@123456789012345678> أو 123456789012345678')
-          .setRequired(true);
-
-        modal.addComponents(new ActionRowBuilder().addComponents(input));
-        return interaction.showModal(modal).catch(() => {});
+        return interaction.reply({
+          content: 'اختر اللاعبين لإضافتهم إلى معاينة النادي:',
+          components: [new ActionRowBuilder().addComponents(userSelect)],
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
       }
 
       if (action === 'club_confirm') {
@@ -394,44 +402,43 @@ function initClubSetupSystem(client) {
       return;
     }
 
-    // حفظ اللاعبين المضافين وتحديث المعاينة
-    if (interaction.isModalSubmit()) {
+    // حفظ اللاعبين المختارين من خانة البحث وتحديث المعاينة
+    if (interaction.isUserSelectMenu()) {
       const [action, setupId] = interaction.customId.split(':');
-      if (action !== 'club_add_modal') return;
+      if (action !== 'club_add_select') return;
 
       const setup = pendingSetups.get(setupId);
       if (!setup || Date.now() > setup.expiresAt) {
         pendingSetups.delete(setupId);
-        return interaction.reply({ content: '❌ انتهت صلاحية المعاينة.', ephemeral: true }).catch(() => {});
+        return interaction.update({
+          content: '❌ انتهت صلاحية المعاينة.',
+          components: []
+        }).catch(() => {});
       }
 
-      const rawValue = interaction.fields.getTextInputValue('players_input');
-      const addedIds = extractUserIds(rawValue);
-
-      if (!addedIds.length) {
-        return interaction.reply({ content: '❌ لم يتم العثور على منشن أو آيدي صحيح.', ephemeral: true }).catch(() => {});
-      }
-
+      const selectedIds = interaction.values || [];
       const beforeCount = setup.playerIds.length;
-      setup.playerIds = [...new Set([...setup.playerIds, ...addedIds])];
-      const newCount = setup.playerIds.length - beforeCount;
+      setup.playerIds = [...new Set([...setup.playerIds, ...selectedIds])];
+      const addedCount = setup.playerIds.length - beforeCount;
+
+      const previewChannel = interaction.guild.channels.cache.get(setup.channelId);
+      if (previewChannel && setup.previewMessageId) {
+        const previewMsg = await previewChannel.messages.fetch(setup.previewMessageId).catch(() => null);
+        if (previewMsg) {
+          await previewMsg.edit({
+            embeds: [buildPreviewEmbed(setup)],
+            components: buildPreviewComponents(setupId)
+          }).catch(() => {});
+        }
+      }
 
       await interaction.update({
-        embeds: [buildPreviewEmbed(setup)],
-        components: buildPreviewComponents(setupId)
+        content:
+          addedCount > 0
+            ? `✅ تمت إضافة ${addedCount} لاعب جديد وتحديث المعاينة.`
+            : 'ℹ️ اللاعبون المختارون موجودون مسبقاً في القائمة.',
+        components: []
       }).catch(() => {});
-
-      if (newCount > 0) {
-        await interaction.followUp({
-          content: `✅ تمت إضافة ${newCount} لاعب جديد للمعاينة.`,
-          ephemeral: true
-        }).catch(() => {});
-      } else {
-        await interaction.followUp({
-          content: 'ℹ️ اللاعبون المدخلون موجودون مسبقاً في القائمة.',
-          ephemeral: true
-        }).catch(() => {});
-      }
     }
   });
 }
