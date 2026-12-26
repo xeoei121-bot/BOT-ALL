@@ -27,6 +27,9 @@ const BOOST_MESSAGE_TYPES = new Set([
   MessageType.GuildBoostTier3
 ]);
 
+// مهلة منع التكرار لنفس الشخص فقط (3 دقائق)
+const BOOST_COOLDOWN_MS = 3 * 60 * 1000;
+
 function isSnowflake(id) {
   return typeof id === 'string' && /^\d{17,20}$/.test(id.trim());
 }
@@ -109,14 +112,41 @@ function initWelcomeBoostSystem(client) {
   if (client.__welcomeBoostInitialized) return;
   client.__welcomeBoostInitialized = true;
 
+  // تخزين آخر وقت إرسال لكل عضو على حدة (guildId:userId)
   const recentBoostAlerts = new Map();
+  const processingLocks = new Set();
 
-  function shouldSkipDuplicateBoost(userId) {
+  function cleanupOldAlerts(now) {
+    if (recentBoostAlerts.size < 500) return;
+    for (const [key, ts] of recentBoostAlerts.entries()) {
+      if (now - ts > BOOST_COOLDOWN_MS) {
+        recentBoostAlerts.delete(key);
+      }
+    }
+  }
+
+  async function handleBoostOnce(guild, member, { bypassCooldown = false } = {}) {
+    if (!guild || !member) return false;
+    const key = `${guild.id}:${member.id}`;
     const now = Date.now();
-    const last = recentBoostAlerts.get(userId) || 0;
-    if (now - last < 15000) return true;
-    recentBoostAlerts.set(userId, now);
-    return false;
+    cleanupOldAlerts(now);
+
+    if (processingLocks.has(key)) return false;
+
+    const last = recentBoostAlerts.get(key) || 0;
+    if (!bypassCooldown && now - last < BOOST_COOLDOWN_MS) {
+      return false;
+    }
+
+    processingLocks.add(key);
+    recentBoostAlerts.set(key, now);
+
+    try {
+      await sendBoostEmbed(guild, member);
+      return true;
+    } finally {
+      processingLocks.delete(key);
+    }
   }
 
   client.on('guildMemberAdd', async (member) => {
@@ -174,9 +204,8 @@ function initWelcomeBoostSystem(client) {
       (newMember.premiumSinceTimestamp || 0) > (oldMember.premiumSinceTimestamp || 0);
 
     if (!hasBoost || (hadBoost && !increasedCount)) return;
-    if (shouldSkipDuplicateBoost(newMember.id)) return;
 
-    await sendBoostEmbed(newMember.guild, newMember);
+    await handleBoostOnce(newMember.guild, newMember);
   });
 
   client.on('messageCreate', async (message) => {
@@ -187,7 +216,7 @@ function initWelcomeBoostSystem(client) {
         message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
       if (!member?.permissions?.has(PermissionsBitField.Flags.Administrator)) return;
 
-      await sendBoostEmbed(message.guild, member);
+      await handleBoostOnce(message.guild, member, { bypassCooldown: true });
       await message.reply('✅ تم إرسال تجربة البوست.').catch(() => {});
       return;
     }
@@ -196,9 +225,8 @@ function initWelcomeBoostSystem(client) {
     const member =
       message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
     if (!member) return;
-    if (shouldSkipDuplicateBoost(member.id)) return;
 
-    await sendBoostEmbed(message.guild, member);
+    await handleBoostOnce(message.guild, member);
   });
 }
 
