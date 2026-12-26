@@ -8,7 +8,8 @@ const {
   PermissionsBitField,
   StringSelectMenuBuilder,
   TextInputBuilder,
-  TextInputStyle
+  TextInputStyle,
+  UserSelectMenuBuilder
 } = require('discord.js');
 
 // ====== إعدادات النظام ======
@@ -25,6 +26,12 @@ const ALLOWED_ROLE_IDS = [
 const PANEL_CUSTOM_IDS = {
   OPEN_MODAL: 'titanium_say_panel_open',
   EDIT_MODAL_BTN: 'titanium_say_edit_btn',
+  MENTION_MENU_BTN: 'titanium_say_mention_btn',
+  MENTION_USER_SELECT: 'titanium_say_mention_user',
+  MENTION_SEARCH_BTN: 'titanium_say_mention_search_btn',
+  MENTION_SEARCH_SELECT: 'titanium_say_mention_search_select',
+  MENTION_EVERYONE: 'titanium_say_mention_everyone',
+  MENTION_HERE: 'titanium_say_mention_here',
   PAGE_SELECT: 'titanium_say_page_select',
   PREV_PAGE: 'titanium_say_prev_page',
   NEXT_PAGE: 'titanium_say_next_page',
@@ -49,6 +56,54 @@ function cleanupExpiredDrafts() {
       PENDING_DRAFTS.delete(key);
     }
   }
+}
+
+function applyMentionToDraft(draft, mentionToken) {
+  if (!draft.content) draft.content = '';
+  const placeholderRegex = /@?منشن/;
+
+  if (placeholderRegex.test(draft.content)) {
+    draft.content = draft.content.replace(placeholderRegex, mentionToken);
+  } else {
+    draft.content = `${draft.content.trim()} ${mentionToken}`.trim();
+  }
+}
+
+async function searchMembersAndRoles(guild, query) {
+  const q = (query || '').trim().toLowerCase();
+  if (!q) return [];
+
+  if (guild.members.cache.size < guild.memberCount) {
+    await guild.members.fetch().catch(() => null);
+  }
+
+  const memberMatches = guild.members.cache
+    .filter((m) => {
+      if (m.user.bot) return false;
+      return (
+        m.user.username.toLowerCase().includes(q) ||
+        m.user.globalName?.toLowerCase().includes(q) ||
+        m.displayName.toLowerCase().includes(q) ||
+        m.id === q
+      );
+    })
+    .first(15)
+    .map((m) => ({
+      label: `👤 ${m.displayName}`.slice(0, 100),
+      description: `@${m.user.username}`.slice(0, 100),
+      value: `user:${m.id}`
+    }));
+
+  const roleMatches = guild.roles.cache
+    .filter((r) => !r.managed && r.id !== guild.id && (r.name.toLowerCase().includes(q) || r.id === q))
+    .first(10)
+    .map((r) => ({
+      label: `🛡️ ${r.name}`.slice(0, 100),
+      description: 'رتبة',
+      value: `role:${r.id}`
+    }));
+
+  return [...memberMatches, ...roleMatches].slice(0, 25);
 }
 
 function getGuildTextChannels(guild, searchQuery = '') {
@@ -79,9 +134,9 @@ function buildPanelEmbed() {
     .setTitle('لوحة إرسال الرسائل')
     .setDescription(
       'لإرسال رسائل باسم البوت إلى أي روم:\n\n' +
-        '1. اضغط **كتابة رسالة** لفتح نافذة النص.\n' +
+        '1. اضغط **كتابة رسالة** (يمكنك كتابة `@منشن` في المكان المطلوب).\n' +
         '2. تنقّل بين الصفحات (أو ابحث) واختر الروم.\n' +
-        '3. راجع أو عدّل النص ثم اضغط **إرسال** للتأكيد.'
+        '3. استخدم **منشن** أو **تعديل الرسالة** ثم اضغط **إرسال**.'
     )
     .setFooter({ text: 'Titanium' });
 
@@ -163,6 +218,11 @@ function buildDraftComponents(draftKey, draft, guild) {
     .setLabel('تعديل الرسالة')
     .setStyle(ButtonStyle.Primary);
 
+  const mentionBtn = new ButtonBuilder()
+    .setCustomId(`${PANEL_CUSTOM_IDS.MENTION_MENU_BTN}:${draftKey}`)
+    .setLabel('منشن')
+    .setStyle(ButtonStyle.Secondary);
+
   const sendBtn = new ButtonBuilder()
     .setCustomId(`${PANEL_CUSTOM_IDS.SEND_BTN}:${draftKey}`)
     .setLabel('إرسال')
@@ -180,7 +240,7 @@ function buildDraftComponents(draftKey, draft, guild) {
     components: [
       new ActionRowBuilder().addComponents(selectMenu),
       new ActionRowBuilder().addComponents(prevBtn, nextBtn, searchBtn),
-      new ActionRowBuilder().addComponents(editBtn, sendBtn, cancelBtn)
+      new ActionRowBuilder().addComponents(editBtn, mentionBtn, sendBtn, cancelBtn)
     ]
   };
 }
@@ -242,7 +302,7 @@ function initSaySystem(client) {
         .setCustomId('titanium_say_text')
         .setLabel('الرسالة')
         .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('اكتب الرسالة هنا... (يدعم @everyone و <@ID> و <@&RoleID>)')
+        .setPlaceholder('اكتب الرسالة هنا... (استخدم @منشن لتحديد شخص/رتبة/everyone لاحقاً)')
         .setRequired(true)
         .setMaxLength(2000);
 
@@ -278,6 +338,180 @@ function initSaySystem(client) {
 
       modal.addComponents(new ActionRowBuilder().addComponents(input));
       await interaction.showModal(modal).catch(() => {});
+      return;
+    }
+
+    // فتح قائمة المنشن (اختيار شخص / بحث بالاسم / everyone / here)
+    if (interaction.isButton() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.MENTION_MENU_BTN}:`)) {
+      if (!hasAllowedRole(interaction.member)) {
+        return interaction.reply({ content: '❌ هذا النظام للرتب المسموحة فقط.', ephemeral: true }).catch(() => {});
+      }
+
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const userSelect = new UserSelectMenuBuilder()
+        .setCustomId(`${PANEL_CUSTOM_IDS.MENTION_USER_SELECT}:${draftKey}`)
+        .setPlaceholder('اختر شخصاً للمنشن...')
+        .setMinValues(1)
+        .setMaxValues(1);
+
+      const searchMentionBtn = new ButtonBuilder()
+        .setCustomId(`${PANEL_CUSTOM_IDS.MENTION_SEARCH_BTN}:${draftKey}`)
+        .setLabel('بحث عن شخص / رتبة')
+        .setStyle(ButtonStyle.Primary);
+
+      const everyoneBtn = new ButtonBuilder()
+        .setCustomId(`${PANEL_CUSTOM_IDS.MENTION_EVERYONE}:${draftKey}`)
+        .setLabel('@everyone')
+        .setStyle(ButtonStyle.Danger);
+
+      const hereBtn = new ButtonBuilder()
+        .setCustomId(`${PANEL_CUSTOM_IDS.MENTION_HERE}:${draftKey}`)
+        .setLabel('@here')
+        .setStyle(ButtonStyle.Secondary);
+
+      await interaction.reply({
+        content: 'اختر نوع المنشن (سيستبدل أول `منشن` في رسالتك):',
+        components: [
+          new ActionRowBuilder().addComponents(userSelect),
+          new ActionRowBuilder().addComponents(searchMentionBtn, everyoneBtn, hereBtn)
+        ],
+        ephemeral: true
+      }).catch(() => {});
+      return;
+    }
+
+    // فتح نافذة البحث عن عضو أو رتبة للمنشن
+    if (interaction.isButton() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.MENTION_SEARCH_BTN}:`)) {
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const modal = new ModalBuilder()
+        .setCustomId(`titanium_say_mention_search_modal:${draftKey}`)
+        .setTitle('بحث عن منشن');
+
+      const input = new TextInputBuilder()
+        .setCustomId('titanium_say_mention_query')
+        .setLabel('اسم العضو أو الرتبة')
+        .setStyle(TextInputStyle.Short)
+        .setPlaceholder('مثال: go0 أو الإدارة')
+        .setRequired(true)
+        .setMaxLength(100);
+
+      modal.addComponents(new ActionRowBuilder().addComponents(input));
+      await interaction.showModal(modal).catch(() => {});
+      return;
+    }
+
+    // تنفيذ البحث وعرض النتائج في قائمة منسدلة
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('titanium_say_mention_search_modal:')) {
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const query = interaction.fields.getTextInputValue('titanium_say_mention_query').trim();
+      const results = await searchMembersAndRoles(interaction.guild, query);
+
+      if (results.length === 0) {
+        return interaction.update({
+          content: `❌ لا توجد نتائج مطابقة لـ \`${query}\`. جرّب اسماً آخر أو استخدم قائمة الأعضاء.`,
+          components: []
+        }).catch(() => {});
+      }
+
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId(`${PANEL_CUSTOM_IDS.MENTION_SEARCH_SELECT}:${draftKey}`)
+        .setPlaceholder('اختر النتيجة لإدراج المنشن...')
+        .addOptions(results);
+
+      await interaction.update({
+        content: `نتائج البحث عن \`${query}\`:`,
+        components: [new ActionRowBuilder().addComponents(menu)]
+      }).catch(() => {});
+      return;
+    }
+
+    // إدراج نتيجة البحث (عضو أو رتبة)
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.MENTION_SEARCH_SELECT}:`)) {
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const [type, id] = interaction.values[0].split(':');
+      const token = type === 'role' ? `<@&${id}>` : `<@${id}>`;
+      applyMentionToDraft(draft, token);
+      draft.expiresAt = Date.now() + DRAFT_TTL_MS;
+
+      await interaction.update({
+        content: `✅ تم إدراج ${token}. ارجع للمسودة للمعاينة أو أضف منشناً آخر.`,
+        components: []
+      }).catch(() => {});
+      return;
+    }
+
+    // اختيار شخص من القائمة المدمجة
+    if (interaction.isUserSelectMenu() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.MENTION_USER_SELECT}:`)) {
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      const userId = interaction.values[0];
+      applyMentionToDraft(draft, `<@${userId}>`);
+      draft.expiresAt = Date.now() + DRAFT_TTL_MS;
+
+      await interaction.update({
+        content: `✅ تم إدراج منشن <@${userId}>. ارجع للمسودة للمعاينة أو أضف منشناً آخر.`,
+        components: []
+      }).catch(() => {});
+      return;
+    }
+
+    // إدراج @everyone
+    if (interaction.isButton() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.MENTION_EVERYONE}:`)) {
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      applyMentionToDraft(draft, '@everyone');
+      draft.expiresAt = Date.now() + DRAFT_TTL_MS;
+
+      await interaction.update({
+        content: '✅ تم إدراج `@everyone`. ارجع للمسودة للمعاينة أو الإرسال.',
+        components: []
+      }).catch(() => {});
+      return;
+    }
+
+    // إدراج @here
+    if (interaction.isButton() && interaction.customId.startsWith(`${PANEL_CUSTOM_IDS.MENTION_HERE}:`)) {
+      const draftKey = interaction.customId.split(':')[1];
+      const draft = PENDING_DRAFTS.get(draftKey);
+      if (!draft || draft.authorId !== interaction.user.id || Date.now() > draft.expiresAt) {
+        return interaction.reply({ content: '❌ انتهت صلاحية المسودة.', ephemeral: true }).catch(() => {});
+      }
+
+      applyMentionToDraft(draft, '@here');
+      draft.expiresAt = Date.now() + DRAFT_TTL_MS;
+
+      await interaction.update({
+        content: '✅ تم إدراج `@here`. ارجع للمسودة للمعاينة أو الإرسال.',
+        components: []
+      }).catch(() => {});
       return;
     }
 
