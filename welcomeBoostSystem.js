@@ -10,17 +10,16 @@ const CONFIG = {
     '1364389127910588507',
     '1360724826368774224'
   ],
- // اسم إيموجي لوقو السيرفر المرفوع في السيرفر (للبادئة والرياكشن)
+  // اسم إيموجي لوقو السيرفر المرفوع في السيرفر (للعنوان والرياكشن)
   SERVER_LOGO_EMOJI_NAME: 'emoji_70',
-  // رابط مباشر لشعار السيرفر (يظهر على اليمين في إيمبد البوست)
+  // رابط مباشر لشعار السيرفر في أعلى يمين إيمبد الترحيب
+  WELCOME_THUMBNAIL_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
+  // رابط مباشر لشعار السيرفر في إيمبد البوست
   SERVER_LOGO_URL: 'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif',
-  // ضع روابط الترحيب هنا (مثال: ['https://...', 'https://...'])
-  WELCOME_LINKS: [
-    'https://www.image2url.com/r2/default/gifs/1798279297277-394515c9-a624-48ba-ba18-eeea9838b514.gif'
-  ],
-  // ضع رابط بنر/صورة ترحيب ثابتة هنا (اختياري)
+  // رابط بنر/صورة الترحيب في الأسفل
   WELCOME_BANNER_URL: 'https://www.image2url.com/r2/default/gifs/1798279641280-720ee1be-628e-452f-92d7-cc7900517dea.gif'
 };
+
 const BOOST_MESSAGE_TYPES = new Set([
   MessageType.GuildBoost,
   MessageType.GuildBoostTier1,
@@ -103,34 +102,28 @@ function initWelcomeBoostSystem(client) {
     const badge = formatEmojiPrefix(member.guild);
     const memberNumber = member.guild.memberCount;
     const roomsList = CONFIG.CHANNELS.filter(isSnowflake)
-      .map((id) => `${badge} ➔ <#${id}>`)
-      .join('\n');
-
-    const linksList = (CONFIG.WELCOME_LINKS || [])
-      .filter((u) => typeof u === 'string' && u.trim())
-      .map((u) => `${badge} ${u.trim()}`)
+      .map((id) => `➔ <#${id}>`)
       .join('\n');
 
     const descriptionLines = [
-      `${badge} حياك الله <@${member.id}> في **${CONFIG.SERVER_NAME}**`,
-      `${badge} نورت السيرفر، أنت العضو رقم **${memberNumber}**`,
+      `حياك الله <@${member.id}> في **${CONFIG.SERVER_NAME}**`,
+      `نورت السيرفر، أنت العضو رقم **${memberNumber}**`,
       '',
       `${badge} **لا تنسى تشوف:**`,
-      roomsList || '—'
+      roomsList || '—',
+      '',
+      `${badge} نتمنى لك وقت ممتع`
     ];
-
-    if (linksList) {
-      descriptionLines.push('', `${badge} **روابط مهمة:**`, linksList);
-    }
-
-    descriptionLines.push('', `${badge} نتمنى لك وقت ممتع`);
 
     const embed = new EmbedBuilder()
       .setTitle(`${badge} عضو جديد في ${CONFIG.SERVER_NAME}`)
       .setColor(CONFIG.THEME_COLOR)
       .setDescription(descriptionLines.join('\n'))
-      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
       .setTimestamp();
+
+    if (CONFIG.WELCOME_THUMBNAIL_URL && CONFIG.WELCOME_THUMBNAIL_URL.trim()) {
+      embed.setThumbnail(CONFIG.WELCOME_THUMBNAIL_URL.trim());
+    }
 
     if (CONFIG.WELCOME_BANNER_URL && CONFIG.WELCOME_BANNER_URL.trim()) {
       embed.setImage(CONFIG.WELCOME_BANNER_URL.trim());
@@ -173,3 +166,4 @@ function initWelcomeBoostSystem(client) {
 }
 
 module.exports = { initWelcomeBoostSystem };
+```[cite: 3, 5]
