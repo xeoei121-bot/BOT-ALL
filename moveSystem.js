@@ -187,7 +187,7 @@ function buildMoveEmbed(session, guild) {
   }
 
   return new EmbedBuilder()
-    .setTitle('نقل أعضاء التقسيمة الصوتي')
+    .setTitle('نقل أعضاء التقسيمة')
     .setColor(0x5865f2)
     .setDescription(lines.join('\n'))
     .setTimestamp();
