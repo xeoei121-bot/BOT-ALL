@@ -376,10 +376,9 @@ function initClubSetupSystem(client) {
 
         for (const id of sliceIds) {
           const member = await interaction.guild.members.fetch(id).catch(() => null);
-          const label = (member?.displayName || member?.user?.username || `مستخدم (${id})`).slice(0, 100);
+          const label = (member?.displayName || member?.user?.username || 'لاعب').slice(0, 100);
           options.push({
             label,
-            description: `ID: ${id}`,
             value: id
           });
         }
