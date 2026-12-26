@@ -1,4 +1,4 @@
-const { EmbedBuilder, MessageType } = require('discord.js');
+const { EmbedBuilder, MessageType, PermissionsBitField } = require('discord.js');
 
 const CONFIG = {
   SERVER_NAME: 'تيتانيوم',
@@ -151,7 +151,19 @@ function initWelcomeBoostSystem(client) {
   });
 
   client.on('messageCreate', async (message) => {
-    if (!message.guild || !BOOST_MESSAGE_TYPES.has(message.type)) return;
+    if (!message.guild) return;
+
+    if (!message.author.bot && message.content.trim().toLowerCase() === '!testboost') {
+      const member =
+        message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
+      if (!member?.permissions?.has(PermissionsBitField.Flags.Administrator)) return;
+
+      await sendBoostEmbed(message.guild, member);
+      await message.reply('✅ تم إرسال تجربة البوست.').catch(() => {});
+      return;
+    }
+
+    if (!BOOST_MESSAGE_TYPES.has(message.type)) return;
     const member =
       message.member || (await message.guild.members.fetch(message.author.id).catch(() => null));
     if (!member) return;
