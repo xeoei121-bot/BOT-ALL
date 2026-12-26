@@ -302,7 +302,7 @@ function initSaySystem(client) {
         .setCustomId('titanium_say_text')
         .setLabel('الرسالة')
         .setStyle(TextInputStyle.Paragraph)
-        .setPlaceholder('اكتب الرسالة هنا... (استخدم @منشن لتحديد شخص/رتبة/everyone لاحقاً)')
+        .setPlaceholder('39F')
         .setRequired(true)
         .setMaxLength(2000);
 
