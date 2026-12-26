@@ -313,6 +313,7 @@ function initClubSetupSystem(client) {
 
     if (previewMsg) {
       setup.previewMessageId = previewMsg.id;
+      await message.delete().catch(() => {});
     }
   });
 
