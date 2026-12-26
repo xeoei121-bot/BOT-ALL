@@ -6,6 +6,7 @@ const {
   EmbedBuilder,
   MessageFlags,
   PermissionsBitField,
+  StringSelectMenuBuilder,
   UserSelectMenuBuilder
 } = require('discord.js');
 
@@ -115,7 +116,7 @@ function buildPreviewEmbed(setup) {
   return embed;
 }
 
-function buildPreviewComponents(setupId) {
+function buildPreviewComponents(setupId, hasPlayers = true) {
   const confirmBtn = new ButtonBuilder()
     .setCustomId(`club_confirm:${setupId}`)
     .setLabel('اعتماد')
@@ -126,12 +127,18 @@ function buildPreviewComponents(setupId) {
     .setLabel('إضافة')
     .setStyle(ButtonStyle.Secondary);
 
+  const removePlayerBtn = new ButtonBuilder()
+    .setCustomId(`club_remove:${setupId}`)
+    .setLabel('حذف')
+    .setStyle(ButtonStyle.Secondary)
+    .setDisabled(!hasPlayers);
+
   const cancelBtn = new ButtonBuilder()
     .setCustomId(`club_cancel:${setupId}`)
     .setLabel('إلغاء')
     .setStyle(ButtonStyle.Danger);
 
-  return [new ActionRowBuilder().addComponents(confirmBtn, addPlayerBtn, cancelBtn)];
+  return [new ActionRowBuilder().addComponents(confirmBtn, addPlayerBtn, removePlayerBtn, cancelBtn)];
 }
 
 async function applyClubSetup(guild, setup) {
@@ -301,7 +308,7 @@ function initClubSetupSystem(client) {
 
     const previewMsg = await message.reply({
       embeds: [buildPreviewEmbed(setup)],
-      components: buildPreviewComponents(setupId)
+      components: buildPreviewComponents(setupId, setup.playerIds.length > 0)
     }).catch(() => null);
 
     if (previewMsg) {
@@ -312,10 +319,10 @@ function initClubSetupSystem(client) {
   client.on('interactionCreate', async (interaction) => {
     if (!interaction.guild) return;
 
-    // فتح خانة البحث واختيار اللاعبين
+    // فتح خانة البحث واختيار اللاعبين أو حذفهم
     if (interaction.isButton()) {
       const [action, setupId] = interaction.customId.split(':');
-      if (!['club_confirm', 'club_add', 'club_cancel'].includes(action)) return;
+      if (!['club_confirm', 'club_add', 'club_remove', 'club_cancel'].includes(action)) return;
 
       const setup = pendingSetups.get(setupId);
       if (!setup || Date.now() > setup.expiresAt) {
@@ -352,6 +359,44 @@ function initClubSetupSystem(client) {
         return interaction.reply({
           content: 'اختر اللاعبين لإضافتهم إلى معاينة النادي:',
           components: [new ActionRowBuilder().addComponents(userSelect)],
+          flags: MessageFlags.Ephemeral
+        }).catch(() => {});
+      }
+
+      if (action === 'club_remove') {
+        if (!setup.playerIds.length) {
+          return interaction.reply({
+            content: '❌ لا يوجد لاعبون لحذفهم.',
+            flags: MessageFlags.Ephemeral
+          }).catch(() => {});
+        }
+
+        const sliceIds = setup.playerIds.slice(0, 25);
+        const options = [];
+
+        for (const id of sliceIds) {
+          const member = await interaction.guild.members.fetch(id).catch(() => null);
+          const label = (member?.displayName || member?.user?.username || `مستخدم (${id})`).slice(0, 100);
+          options.push({
+            label,
+            description: `ID: ${id}`,
+            value: id
+          });
+        }
+
+        const removeSelect = new StringSelectMenuBuilder()
+          .setCustomId(`club_remove_select:${setupId}`)
+          .setPlaceholder('اختر اللاعبين المراد حذفهم من المعاينة...')
+          .setMinValues(1)
+          .setMaxValues(options.length)
+          .addOptions(options);
+
+        return interaction.reply({
+          content:
+            setup.playerIds.length > 25
+              ? 'اختر اللاعبين لحذفهم (يعرض أول 25 لاعب):'
+              : 'اختر اللاعبين لحذفهم من معاينة النادي:',
+          components: [new ActionRowBuilder().addComponents(removeSelect)],
           flags: MessageFlags.Ephemeral
         }).catch(() => {});
       }
@@ -427,7 +472,7 @@ function initClubSetupSystem(client) {
         if (previewMsg) {
           await previewMsg.edit({
             embeds: [buildPreviewEmbed(setup)],
-            components: buildPreviewComponents(setupId)
+            components: buildPreviewComponents(setupId, setup.playerIds.length > 0)
           }).catch(() => {});
         }
       }
@@ -437,6 +482,46 @@ function initClubSetupSystem(client) {
           addedCount > 0
             ? `✅ تمت إضافة ${addedCount} لاعب جديد وتحديث المعاينة.`
             : 'ℹ️ اللاعبون المختارون موجودون مسبقاً في القائمة.',
+        components: []
+      }).catch(() => {});
+      return;
+    }
+
+    // حذف اللاعبين المختارين وتحديث المعاينة
+    if (interaction.isStringSelectMenu()) {
+      const [action, setupId] = interaction.customId.split(':');
+      if (action !== 'club_remove_select') return;
+
+      const setup = pendingSetups.get(setupId);
+      if (!setup || Date.now() > setup.expiresAt) {
+        pendingSetups.delete(setupId);
+        return interaction.update({
+          content: '❌ انتهت صلاحية المعاينة.',
+          components: []
+        }).catch(() => {});
+      }
+
+      const removeSet = new Set(interaction.values || []);
+      const beforeCount = setup.playerIds.length;
+      setup.playerIds = setup.playerIds.filter((id) => !removeSet.has(id));
+      const removedCount = beforeCount - setup.playerIds.length;
+
+      const previewChannel = interaction.guild.channels.cache.get(setup.channelId);
+      if (previewChannel && setup.previewMessageId) {
+        const previewMsg = await previewChannel.messages.fetch(setup.previewMessageId).catch(() => null);
+        if (previewMsg) {
+          await previewMsg.edit({
+            embeds: [buildPreviewEmbed(setup)],
+            components: buildPreviewComponents(setupId, setup.playerIds.length > 0)
+          }).catch(() => {});
+        }
+      }
+
+      await interaction.update({
+        content:
+          removedCount > 0
+            ? `🗑️ تم حذف ${removedCount} لاعب من المعاينة.`
+            : 'ℹ️ لم يتم حذف أي لاعب.',
         components: []
       }).catch(() => {});
     }
