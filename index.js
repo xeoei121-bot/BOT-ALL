@@ -71,6 +71,8 @@ const BOT_COMMANDS = new Set([
   "!move",
   "!clubs",
   "!testboost"
+  "!saypanel",
+  "!say"
 ]);
 
 function loadData() {
@@ -322,6 +324,8 @@ const { initWinsSystem } = require('./winsSystem');
 const { initMoveSystem } = require('./moveSystem');
 const { initClubsSystem } = require('./clubsSystem');
 const { initWelcomeBoostSystem } = require('./welcomeBoostSystem');
+const { initSaySystem } = require("./saySystem");
+initSaySystem(client);
 initWelcomeBoostSystem(client);
 initWinsSystem(client);
 initMoveSystem(client);
