@@ -316,6 +316,8 @@ client.on("messageCreate", async (message) => {
 const { initWinsSystem } = require('./winsSystem');
 const { initMoveSystem } = require('./moveSystem');
 const { initClubsSystem } = require('./clubsSystem');
+const { initWelcomeBoostSystem } = require('./welcomeBoostSystem');
+initWelcomeBoostSystem(client);
 initWinsSystem(client);
 initMoveSystem(client);
 initClubsSystem(client);
