@@ -44,6 +44,9 @@ const BEST_CAPTAIN_ROLE_ID = "1487063698303352923";
 const BELT_ROLE_ID = "1496134224795799592";
 const GREATEST_CAPTAIN_ROLE_ID = "1498335510358266006";
 
+// رتبة ترشيح غير محدود (أضف آيدي الرول هنا)
+const UNLIMITED_NOMINATION_ROLE_ID = "1488658424211439688";
+
 // رول نجم التقسيمة الثابت
 const DIVISION_STAR_ROLE_ID = "1483165142303641671"; // أضف آيدي رول نجم التقسيمة هنا
 
@@ -188,6 +191,10 @@ function isStarManager(member) {
 
 function getNominationMax(member) {
   const memberRoles = member?.roles?.cache?.map((r) => r.id) || [];
+  if (isSnowflake(UNLIMITED_NOMINATION_ROLE_ID) && memberRoles.includes(UNLIMITED_NOMINATION_ROLE_ID.trim())) {
+    return Infinity;
+  }
+
   let max = 2; // العضو العادي: 2 كحد أقصى
   for (const r of memberRoles) {
     if (ROLE_MAX[r] && ROLE_MAX[r] > max) {
