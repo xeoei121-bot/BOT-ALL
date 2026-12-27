@@ -34,7 +34,7 @@ const client = new Client({
 // ====== القيم ======
 const TOKEN = process.env.TOKEN;
 const TARGET_CHANNEL_ID = "1495466678136606942"; // روم الترشيحات
-const LOG_CHANNEL_ID = "1586743392501760040"; // روم اللوحة / الإحصاء
+const LOG_CHANNEL_ID = "1586743392501760040"; // روم اللوحة / الإحصاء (يرسل فيه القائمة والبانل)
 const STARS_LOG_CHANNEL_ID = "1569806154098409512"; // لوق نجوم التقسيمة
 const CONGRATS_CHANNEL_ID = "1495466678136606942"; // روم المباركات (أضف الآيدي هنا)
 
@@ -323,7 +323,7 @@ function buildNominationPanelEmbed(session) {
         topPreview.length ? `\n**أبرز المرشحين:**\n${topPreview.join("\n")}` : "\n*لا توجد ترشيحات مسجلة، يمكنك الاختيار عبر البحث.*"
       ].join("\n")
     )
-    .setFooter({ text: "Titanium • مسؤولين الإحصاء فقط" });
+    .setFooter({ text: "Titanium" });
 
   if (isValidHttpUrl(SERVER_LOGO_URL)) {
     embed.setThumbnail(SERVER_LOGO_URL.trim());
@@ -473,7 +473,7 @@ async function sendCongratsAnnouncement(guild, userId) {
     .setColor(resolveEmbedColor(0x1b3b32))
     .setTitle("🏆 نجم التقسيمة")
     .setDescription(template(mention))
-    .setFooter({ text: "Titanium • تقسيمات تيتانيوم" })
+    .setFooter({ text: "Titanium" })
     .setTimestamp();
 
   if (isValidHttpUrl(SERVER_LOGO_URL)) {
@@ -606,13 +606,13 @@ client.on("messageCreate", async (message) => {
           { name: "المنفّذ", value: `<@${message.author.id}>`, inline: true }
         ]);
 
-        // إرسال بانل اختيار نجم التقسيمة في نفس الروم الذي نُفّذ فيه الأمر
-        if (message.channel && message.channel.isTextBased()) {
+        // إرسال بانل اختيار نجم التقسيمة في روم الإدارة/اللوحة (نفس روم قائمة المرشحين)
+        if (channel && channel.isTextBased()) {
           cleanupPendingNominations();
           const sessionId = `${message.author.id}_${Date.now()}`;
           const session = {
             guildId: message.guild.id,
-            channelId: message.channel.id,
+            channelId: channel.id,
             nominees: nomineesSnapshot,
             selectedUserId: nomineesSnapshot[0]?.userId || null,
             stagedUserId: null,
@@ -620,7 +620,7 @@ client.on("messageCreate", async (message) => {
           };
           pendingNominations.set(sessionId, session);
 
-          const panelMsg = await message.channel.send({
+          const panelMsg = await channel.send({
             embeds: [buildNominationPanelEmbed(session)],
             components: buildNominationPanelComponents(sessionId, session, message.guild)
           }).catch(() => null);
