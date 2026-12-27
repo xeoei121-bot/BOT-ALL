@@ -8,8 +8,8 @@ const ANNOUNCE_CHANNEL = "1495466678136606942"; // روم التتويج
 const LOG_CHANNEL_ID = "1569806154098409512"; // لوق فرز النتائج
 
 // روابط وصور الإيمبد
-const SERVER_LOGO_URL = ""; // شعار السيرفر (فوق يمين - setThumbnail)
-const CONGRATS_BANNER_URL = ""; // الصورة الكبيرة (تحت - setImage)
+const SERVER_LOGO_URL = "https://www.image2url.com/r2/default/gifs/1798380704572-f2d28be5-f54f-4f65-af8d-f0d3ea997132.gif"; // شعار السيرفر (فوق يمين - setThumbnail)
+const CONGRATS_BANNER_URL = "https://www.image2url.com/r2/default/gifs/1798411806863-dea7b6b2-f26c-446d-a402-9b397f55fe90.gif"; // الصورة الكبيرة (تحت - setImage)
 const ANNOUNCE_EMBED_COLOR = "#347235";
 
 const WINS_FILE = path.join(__dirname, "wins.json");
