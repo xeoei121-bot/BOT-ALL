@@ -33,10 +33,10 @@ const client = new Client({
 
 // ====== القيم ======
 const TOKEN = process.env.TOKEN;
-const TARGET_CHANNEL_ID = "1495466678136606942"; // روم الترشيحات
-const LOG_CHANNEL_ID = "1586743392501760040"; // روم اللوحة / الإحصاء (يرسل فيه القائمة والبانل)
+const TARGET_CHANNEL_ID = "1483164935436374096"; // روم الترشيحات
+const LOG_CHANNEL_ID = "1514467163224801280"; // روم اللوحة / الإحصاء (يرسل فيه القائمة والبانل)
 const STARS_LOG_CHANNEL_ID = "1569806154098409512"; // لوق نجوم التقسيمة
-const CONGRATS_CHANNEL_ID = "1495466678136606942"; // روم المباركات (أضف الآيدي هنا)
+const CONGRATS_CHANNEL_ID = "1565245228531712030"; // روم المباركات (أضف الآيدي هنا)
 
 // الرتب (الكباتن)
 const CAPTAIN_ROLE_ID = "1487063117375602819";
