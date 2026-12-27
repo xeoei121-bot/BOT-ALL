@@ -70,6 +70,9 @@ const BEST_ROLE_IDS = [
 const SERVER_LOGO_URL = "https://www.image2url.com/r2/default/gifs/1798380704572-f2d28be5-f54f-4f65-af8d-f0d3ea997132.gif"; // شعار السيرفر (فوق يمين - setThumbnail)
 const CONGRATS_BANNER_URL = "https://www.image2url.com/r2/default/gifs/1798380640682-03d3ffa1-7909-44b3-8f0b-46af2a1d116e.gif"; // الصورة الكبيرة (تحت - setImage)
 
+// لون الإيمبد (مطابق للشعار - عدّل الكود حسب لون الشعار)
+const EMBED_COLOR_HEX = "#1b3b32";
+
 // رتبة التحكم بالنجوم
 const STAR_MANAGER_ROLE_ID = "1490133596709584976"; // نفس رتبة الإحصاء أيضًا
 
@@ -170,10 +173,28 @@ function isValidHttpUrl(url) {
   }
 }
 
+function resolveEmbedColor(fallback = 0x1b3b32) {
+  if (typeof EMBED_COLOR_HEX !== "string") return fallback;
+  const cleaned = EMBED_COLOR_HEX.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{6}$/.test(cleaned)) return fallback;
+  return parseInt(cleaned, 16);
+}
+
 function isStarManager(member) {
   if (!member) return false;
   if (member.permissions?.has(PermissionsBitField.Flags.Administrator)) return true;
   return member.roles?.cache?.some((r) => STAR_MANAGERS.includes(r.id)) || false;
+}
+
+function getNominationMax(member) {
+  const memberRoles = member?.roles?.cache?.map((r) => r.id) || [];
+  let max = 2; // العضو العادي: 2 كحد أقصى
+  for (const r of memberRoles) {
+    if (ROLE_MAX[r] && ROLE_MAX[r] > max) {
+      max = ROLE_MAX[r];
+    }
+  }
+  return max;
 }
 
 function cleanupPendingNominations() {
@@ -292,7 +313,7 @@ function buildNominationPanelEmbed(session) {
     : "لم يتم اختيار لاعب بعد";
 
   const embed = new EmbedBuilder()
-    .setColor(0x1b3b32)
+    .setColor(resolveEmbedColor(0x1b3b32))
     .setTitle("⭐ بانل تتويج نجم التقسيمة")
     .setDescription(
       [
@@ -449,7 +470,7 @@ async function sendCongratsAnnouncement(guild, userId) {
   const template = pickCongratsTemplate();
 
   const embed = new EmbedBuilder()
-    .setColor(0xd4af37)
+    .setColor(resolveEmbedColor(0x1b3b32))
     .setTitle("🏆 نجم التقسيمة")
     .setDescription(template(mention))
     .setFooter({ text: "Titanium • تقسيمات تيتانيوم" })
@@ -488,10 +509,10 @@ async function sendTestCongratsAnnouncement(guild, userId) {
   const template = pickCongratsTemplate();
 
   const embed = new EmbedBuilder()
-    .setColor(0xd4af37)
+    .setColor(resolveEmbedColor(0x1b3b32))
     .setTitle("🏆 نجم التقسيمة (اختبار)")
     .setDescription(template(mention))
-    .setFooter({ text: "Titanium • تقسيمات تيتانيوم • اختبار" })
+    .setFooter({ text: "Titanium" })
     .setTimestamp();
 
   if (isValidHttpUrl(SERVER_LOGO_URL)) {
@@ -681,21 +702,12 @@ client.on("messageCreate", async (message) => {
     const mentions = [...message.mentions.users.values()];
     if (mentions.length === 0) return;
 
-    const memberRoles = message.member?.roles?.cache?.map(r => r.id) || [];
-    let max = 2;
-    for (const r of memberRoles) {
-      if (ROLE_MAX[r]) {
-        max = ROLE_MAX[r];
-        break;
-      }
-    }
+    const unique = [...new Set(mentions.map(u => u.id))];
+    const max = getNominationMax(message.member);
 
-    if (mentions.length > max) {
+    if (unique.length > max) {
       return message.reply(`ترشيحك لن يتم اعتماده بسبب ان ماعندك رتبة تسمح لك ترشح اكثر من ${max}`);
     }
-
-    // إزالة التكرار
-    const unique = [...new Set(mentions.map(u => u.id))];
 
     unique.forEach(id => {
       if (id === message.author.id) return; // منع الترشيح لنفسه
@@ -704,7 +716,6 @@ client.on("messageCreate", async (message) => {
         data.players[id] = { stars: 0 };
       }
 
-      // ✅ الروم الثاني يسجل الترشيحات بدون حد
       data.players[id].stars += 1;
     });
 
