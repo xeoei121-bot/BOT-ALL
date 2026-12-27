@@ -1,11 +1,28 @@
 const fs = require("fs-extra");
 const path = require("path");
-const { EmbedBuilder } = require("discord.js");
+const { EmbedBuilder, PermissionsBitField } = require("discord.js");
 
 const STATS_ROLE_ID = "1490133596709584976";
 const CHANNEL_ID = "1495466678136606942"; // روم النتائج
 const ANNOUNCE_CHANNEL = "1495466678136606942"; // روم التتويج
 const LOG_CHANNEL_ID = "1569806154098409512"; // لوق فرز النتائج
+
+// رولات التتويج للكباتن
+const CAPTAIN_ROLE_ID = "1487063117375602819"; // أضف آيدي رول كابتيين الأساسي هنا
+
+// رولات "ذا كبيتانو" بالترتيب من 1 إلى 10
+const CAPITANO_ROLE_IDS = [
+  "1558810177073979392", // ذا كبيتانو 1
+  "1558810759998214185", // ذا كبيتانو 2
+  "1558810801912160277", // ذا كبيتانو 3
+  "1558811530290659429", // ذا كبيتانو 4
+  "1558811587949625434", // ذا كبيتانو 5
+  "1558811627778744383", // ذا كبيتانو 6
+  "1558811664059473980", // ذا كبيتانو 7
+  "1558811704950001734", // ذا كبيتانو 8
+  "1558811740089614427", // ذا كبيتانو 9
+  "1558811787498102875"  // ذا كبيتانو 10
+];
 
 // روابط وصور الإيمبد
 const SERVER_LOGO_URL = "https://www.image2url.com/r2/default/gifs/1798380704572-f2d28be5-f54f-4f65-af8d-f0d3ea997132.gif"; // شعار السيرفر (فوق يمين - setThumbnail)
@@ -53,6 +70,10 @@ const winnerMessages = [
   `يتوج باللقب بعد أداء مميز وثبات في جميع الجولات.\n\nتعامل مع جميع التحديات بثقة كبيرة.\n\nليثبت أنه لاعب يصنع الفارق في كل مرة.`
 ];
 
+function isSnowflake(id) {
+  return typeof id === "string" && /^\d{17,20}$/.test(id.trim());
+}
+
 function isValidHttpUrl(url) {
   if (typeof url !== "string" || !url.trim()) return false;
   try {
@@ -88,6 +109,73 @@ function loadAllFiles() {
   divisionCount = typeof rawDivision === "number" ? rawDivision : 0;
   const state = loadJsonSafe(STATE_FILE, {});
   leaderboardMessageId = state.leaderboardMessageId || null;
+}
+
+async function grantChampionRoles(guild, userId) {
+  const member = await guild.members.fetch(userId).catch(() => null);
+  const granted = [];
+  const failed = [];
+
+  if (!member) {
+    return { granted, failed: ["تعذر العثور على العضو في السيرفر"] };
+  }
+
+  const botMember = guild.members.me;
+  if (!botMember?.permissions?.has(PermissionsBitField.Flags.ManageRoles)) {
+    return { granted, failed: ["البوت لا يملك صلاحية ManageRoles"] };
+  }
+
+  // 1) رول كابتيين الأساسي
+  if (isSnowflake(CAPTAIN_ROLE_ID)) {
+    const captainRole = guild.roles.cache.get(CAPTAIN_ROLE_ID.trim());
+    if (!captainRole) {
+      failed.push("رول كابتيين غير موجود");
+    } else if (botMember.roles.highest.position <= captainRole.position) {
+      failed.push(`${captainRole.name} (أعلى من أو يساوي رتبة البوت)`);
+    } else if (member.roles.cache.has(captainRole.id)) {
+      granted.push(`${captainRole.name} (موجود مسبقاً)`);
+    } else {
+      const ok = await member.roles
+        .add(captainRole, "تتويج كابتن التقسيمات")
+        .then(() => true)
+        .catch(() => false);
+      if (ok) granted.push(captainRole.name);
+      else failed.push(captainRole.name);
+    }
+  }
+
+  // 2) ترقية رولات "ذا كبيتانو" (1 -> 10) بدون إزالة القديم
+  const validCapitainoIds = CAPITANO_ROLE_IDS.filter(isSnowflake).map((id) => id.trim());
+  if (validCapitainoIds.length > 0) {
+    let highestIndex = -1;
+    for (let i = 0; i < validCapitainoIds.length; i++) {
+      if (member.roles.cache.has(validCapitainoIds[i])) {
+        highestIndex = i;
+      }
+    }
+
+    const nextIndex = highestIndex + 1;
+    if (nextIndex < validCapitainoIds.length) {
+      const nextRoleId = validCapitainoIds[nextIndex];
+      const nextRole = guild.roles.cache.get(nextRoleId);
+      if (!nextRole) {
+        failed.push(`ذا كبيتانو ${nextIndex + 1} غير موجود`);
+      } else if (botMember.roles.highest.position <= nextRole.position) {
+        failed.push(`${nextRole.name} (أعلى من أو يساوي رتبة البوت)`);
+      } else {
+        const ok = await member.roles
+          .add(nextRole, `ترقية ذا كبيتانو إلى المستوى ${nextIndex + 1}`)
+          .then(() => true)
+          .catch(() => false);
+        if (ok) granted.push(nextRole.name);
+        else failed.push(nextRole.name);
+      }
+    } else {
+      granted.push(`وصل للحد الأقصى (ذا كبيتانو ${validCapitainoIds.length})`);
+    }
+  }
+
+  return { granted, failed };
 }
 
 function buildWinnerEmbed({ userId, bodyText, winsCount }) {
@@ -349,6 +437,7 @@ function initWinsSystem(client) {
           const topWins = sorted[0][1];
           const mention = `<@${topId}>`;
           const randomMsg = winnerMessages[Math.floor(Math.random() * winnerMessages.length)];
+          const roleResult = await grantChampionRoles(msg.guild, topId);
 
           const embed = buildWinnerEmbed({
             userId: topId,
@@ -376,6 +465,14 @@ function initWinsSystem(client) {
             fields: [
               { name: "المتوج", value: mention, inline: true },
               { name: "عدد الفوز", value: `${topWins}`, inline: true },
+              {
+                name: "الرولات الممنوحة",
+                value: roleResult.granted.length ? roleResult.granted.join("، ") : "لا يوجد",
+                inline: false
+              },
+              ...(roleResult.failed.length
+                ? [{ name: "تعذر منحها", value: roleResult.failed.join("، "), inline: false }]
+                : []),
               { name: "الحالة", value: "اكتملت 10/10 وتم تصفير الأسبوع والعداد", inline: false }
             ]
           });
