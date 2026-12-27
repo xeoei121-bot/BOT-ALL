@@ -90,11 +90,11 @@ function loadAllFiles() {
   leaderboardMessageId = state.leaderboardMessageId || null;
 }
 
-function buildWinnerEmbed({ userId, bodyText, winsCount, isTest = false }) {
+function buildWinnerEmbed({ userId, bodyText, winsCount }) {
   const mention = `<@${userId}>`;
   const embed = new EmbedBuilder()
     .setColor(ANNOUNCE_EMBED_COLOR)
-    .setTitle(isTest ? `${RTL}🏆 TITANIUM (اختبار)` : `${RTL}🏆 TITANIUM`)
+    .setTitle(`${RTL}🏆 TITANIUM`)
     .setDescription(
       [
         `${RTL}👑 ${mention}`,
@@ -104,7 +104,7 @@ function buildWinnerEmbed({ userId, bodyText, winsCount, isTest = false }) {
         `${RTL}🔥 عدد الفوز: ${winsCount}`
       ].join("\n")
     )
-    .setFooter({ text: isTest ? "TITANIUM CAPTAIN • اختبار" : "TITANIUM CAPTAIN" })
+    .setFooter({ text: "TITANIUM CAPTAIN" })
     .setTimestamp();
 
   if (isValidHttpUrl(SERVER_LOGO_URL)) {
@@ -185,44 +185,6 @@ function initWinsSystem(client) {
       const content = msg.content.trim();
       const hasStatsRole = msg.member?.roles?.cache?.has(STATS_ROLE_ID);
       const canStats = hasStatsRole || msg.member?.permissions?.has("Administrator");
-
-      // 🧪 اختبار التتويج بدون @everyone
-      if (content.toLowerCase() === "!testwin") {
-        if (!canStats) return;
-        await msg.delete().catch(() => null);
-
-        const mention = `<@${msg.author.id}>`;
-        const randomMsg = winnerMessages[Math.floor(Math.random() * winnerMessages.length)];
-        const embed = buildWinnerEmbed({
-          userId: msg.author.id,
-          bodyText: randomMsg,
-          winsCount: wins[msg.author.id] || 0,
-          isTest: true
-        });
-
-        const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL).catch(() => null);
-        if (announceChannel && announceChannel.isTextBased()) {
-          await announceChannel.send({
-            embeds: [embed],
-            allowedMentions: { users: [msg.author.id] }
-          });
-
-          await announceChannel.send({
-            content: mention,
-            allowedMentions: { users: [msg.author.id] }
-          });
-        }
-
-        await sendResultsLog(client, {
-          title: "🧪 اختبار تتويج النتائج",
-          color: 0x5865f2,
-          fields: [
-            { name: "المنفّذ", value: mention, inline: true },
-            { name: "الروم", value: `<#${ANNOUNCE_CHANNEL}>`, inline: true }
-          ]
-        });
-        return;
-      }
 
       // 🔥 تصفير كامل
       if (content === "!res") {
@@ -391,8 +353,7 @@ function initWinsSystem(client) {
           const embed = buildWinnerEmbed({
             userId: topId,
             bodyText: randomMsg,
-            winsCount: topWins,
-            isTest: false
+            winsCount: topWins
           });
 
           const announceChannel = await client.channels.fetch(ANNOUNCE_CHANNEL).catch(() => null);
