@@ -45,7 +45,7 @@ const BELT_ROLE_ID = "1496134224795799592";
 const GREATEST_CAPTAIN_ROLE_ID = "1498335510358266006";
 
 // رول نجم التقسيمة الثابت
-const DIVISION_STAR_ROLE_ID = ""; // أضف آيدي رول نجم التقسيمة هنا
+const DIVISION_STAR_ROLE_ID = "1483165142303641671"; // أضف آيدي رول نجم التقسيمة هنا
 
 // رولات "ذا بيست" بالترتيب من 1 إلى 15 (أضف الآيديات هنا)
 const BEST_ROLE_IDS = [
