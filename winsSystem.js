@@ -3,9 +3,9 @@ const path = require("path");
 const { EmbedBuilder, PermissionsBitField } = require("discord.js");
 
 const STATS_ROLE_ID = "1490133596709584976";
-const CHANNEL_ID = "1495466678136606942"; // روم النتائج
-const ANNOUNCE_CHANNEL = "1495466678136606942"; // روم التتويج
-const LOG_CHANNEL_ID = "1569806154098409512"; // لوق فرز النتائج
+const CHANNEL_ID = "1359414548184043570"; // روم النتائج
+const ANNOUNCE_CHANNEL = "1487129504857067530"; // روم التتويج
+const LOG_CHANNEL_ID = "1586743392501760040"; // لوق فرز النتائج
 
 // رولات التتويج للكباتن
 const CAPTAIN_ROLE_ID = "1487063117375602819"; // أضف آيدي رول كابتيين الأساسي هنا
@@ -287,7 +287,7 @@ function initWinsSystem(client) {
         saveAllFiles();
 
         await sendResultsLog(client, {
-          title: "♻️ لوج تصفير كامل للنتائج",
+          title: "♻️ لوق تصفير كامل للنتائج",
           color: 0xed4245,
           fields: [
             { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
@@ -358,7 +358,7 @@ function initWinsSystem(client) {
         saveAllFiles();
 
         await sendResultsLog(client, {
-          title: "➕ لوج إضافة فوز يدوي",
+          title: "➕ لوق إضافة فوز يدوي",
           color: 0x57f287,
           fields: [
             { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
@@ -386,7 +386,7 @@ function initWinsSystem(client) {
         saveAllFiles();
 
         await sendResultsLog(client, {
-          title: "➖ لوج حذف فوز يدوي",
+          title: "➖ لوق حذف فوز يدوي",
           color: 0xfee75c,
           fields: [
             { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
@@ -416,7 +416,7 @@ function initWinsSystem(client) {
         await msg.delete().catch(() => null);
 
         await sendResultsLog(client, {
-          title: "📊 لوج تسجيل تقسيمة",
+          title: "📊 لوق تسجيل تقسيمة",
           color: 0x5865f2,
           fields: [
             { name: "المنفّذ", value: `<@${msg.author.id}>`, inline: true },
@@ -460,7 +460,7 @@ function initWinsSystem(client) {
           }
 
           await sendResultsLog(client, {
-            title: "🏆 لوج التتويج وتصفير الجولة",
+            title: "🏆 لوق التتويج وتصفير الجولة",
             color: 0xffd700,
             fields: [
               { name: "المتوج", value: mention, inline: true },
@@ -509,7 +509,7 @@ function initWinsSystem(client) {
       await updateLeaderboard(msg.channel);
 
       await sendResultsLog(client, {
-        title: "🏅 لوج تسجيل فوز تلقائي",
+        title: "🏅 لوق تسجيل فوز تلقائي",
         color: 0x2ecc71,
         fields: [
           { name: "الفائز", value: `<@${winner.id}>`, inline: true },
