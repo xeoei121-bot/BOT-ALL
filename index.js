@@ -314,7 +314,7 @@ function buildNominationPanelEmbed(session) {
 
   const embed = new EmbedBuilder()
     .setColor(resolveEmbedColor(0x1b3b32))
-    .setTitle("⭐ بانل تتويج نجم التقسيمة")
+    .setTitle("⭐ تتويج نجم التقسيمة")
     .setDescription(
       [
         "اختر **عضواً واحداً فقط** من قائمة المرشحين أو عبر البحث، ثم اضغط **إضافة** وبعدها **إرسال**.",
