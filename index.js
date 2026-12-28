@@ -71,7 +71,7 @@ const BEST_ROLE_IDS = [
 
 // روابط الإيمبد
 const SERVER_LOGO_URL = "https://www.image2url.com/r2/default/gifs/1798380704572-f2d28be5-f54f-4f65-af8d-f0d3ea997132.gif"; // شعار السيرفر (فوق يمين - setThumbnail)
-const CONGRATS_BANNER_URL = "https://www.image2url.com/r2/default/gifs/1798488540304-72e42ea1-f75d-425e-a524-93545f3444a1.gif"; // الصورة الكبيرة (تحت - setImage)
+const CONGRATS_BANNER_URL = "https://imgur.com/a/Ap6dFZI; // الصورة الكبيرة (تحت - setImage)
 
 // لون الإيمبد (مطابق للشعار - عدّل الكود حسب لون الشعار)
 const EMBED_COLOR_HEX = "#1b3b32";
