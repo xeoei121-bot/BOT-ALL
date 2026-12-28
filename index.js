@@ -233,6 +233,17 @@ function saveData(data) {
   fs.writeJsonSync(DATA_FILE, data, { spaces: 2 });
 }
 
+async function fetchMissingMembers(guild, userIds) {
+  if (!guild || !Array.isArray(userIds) || userIds.length === 0) return;
+  const missing = [...new Set(userIds.filter((id) => isSnowflake(id) && !guild.members.cache.has(id)))];
+  if (missing.length === 0) return;
+
+  for (let i = 0; i < missing.length; i += 100) {
+    const batch = missing.slice(i, i + 100);
+    await guild.members.fetch({ user: batch }).catch(() => {});
+  }
+}
+
 async function sendStatsNotice(text) {
   if (!isSnowflake(LOG_CHANNEL_ID)) return;
   const channel = await client.channels.fetch(LOG_CHANNEL_ID).catch(() => null);
@@ -269,7 +280,7 @@ function getSortedNominees(data) {
     .map(([userId, info]) => ({ userId, stars: info.stars || 0 }));
 }
 
-function getLeaderboard(data, guild) {
+function getLeaderboard(data) {
   const sorted = Object.entries(data.players)
     .sort((a, b) => b[1].stars - a[1].stars);
 
@@ -279,9 +290,7 @@ function getLeaderboard(data, guild) {
     text += "لا يوجد بيانات بعد.";
   } else {
     sorted.forEach(([id, info], i) => {
-      const member = guild.members.cache.get(id);
-      const name = member ? `<@${id}>` : `User(${id})`;
-      text += `${i + 1}. ${name} — ${info.stars} ⭐\n`;
+      text += `${i + 1}. <@${id}> — ${info.stars} ⭐\n`;
     });
   }
 
@@ -295,18 +304,28 @@ async function updateLeaderboard() {
   if (!channel || !channel.isTextBased()) return;
   const guild = channel.guild;
 
-  const content = getLeaderboard(data, guild);
+  await fetchMissingMembers(guild, Object.keys(data.players));
+  const content = getLeaderboard(data);
 
   if (!data.leaderboardMessageId) {
-    const msg = await channel.send(content);
+    const msg = await channel.send({
+      content,
+      allowedMentions: { parse: [] }
+    });
     data.leaderboardMessageId = msg.id;
     saveData(data);
   } else {
     try {
       const msg = await channel.messages.fetch(data.leaderboardMessageId);
-      await msg.edit(content);
+      await msg.edit({
+        content,
+        allowedMentions: { parse: [] }
+      });
     } catch {
-      const msg = await channel.send(content);
+      const msg = await channel.send({
+        content,
+        allowedMentions: { parse: [] }
+      });
       data.leaderboardMessageId = msg.id;
       saveData(data);
     }
@@ -339,11 +358,13 @@ function buildNominationPanelEmbed(session) {
   return embed;
 }
 
-function buildNominationPanelComponents(sessionId, session, guild) {
+async function buildNominationPanelComponents(sessionId, session, guild) {
   const rows = [];
 
   if (session.nominees.length > 0) {
     const slice = session.nominees.slice(0, 25);
+    await fetchMissingMembers(guild, slice.map((n) => n.userId));
+
     const options = slice.map((n, idx) => {
       const member = guild.members.cache.get(n.userId);
       const label = (member?.displayName || member?.user?.username || `لاعب ${idx + 1}`).slice(0, 90);
@@ -596,11 +617,15 @@ client.on("messageCreate", async (message) => {
         data.enabled = false;
 
         const nomineesSnapshot = getSortedNominees(data);
+        await fetchMissingMembers(message.guild, nomineesSnapshot.map((n) => n.userId));
 
         const channel = await client.channels.fetch(LOG_CHANNEL_ID).catch(() => null);
         if (channel && channel.isTextBased()) {
-          const finalBoard = getLeaderboard(data, channel.guild);
-          await channel.send("🏆 **النتائج النهائية:**\n\n" + finalBoard);
+          const finalBoard = getLeaderboard(data);
+          await channel.send({
+            content: "🏆 **النتائج النهائية:**\n\n" + finalBoard,
+            allowedMentions: { parse: [] }
+          });
         }
 
         data.players = {};
@@ -627,9 +652,10 @@ client.on("messageCreate", async (message) => {
           };
           pendingNominations.set(sessionId, session);
 
+          const components = await buildNominationPanelComponents(sessionId, session, message.guild);
           const panelMsg = await channel.send({
             embeds: [buildNominationPanelEmbed(session)],
-            components: buildNominationPanelComponents(sessionId, session, message.guild)
+            components
           }).catch(() => null);
 
           if (panelMsg) {
@@ -765,17 +791,19 @@ client.on("interactionCreate", async (interaction) => {
 
   if (interaction.isStringSelectMenu() && interaction.customId.startsWith("nom_list:")) {
     session.selectedUserId = interaction.values[0] || null;
+    const components = await buildNominationPanelComponents(sessionId, session, interaction.guild);
     return interaction.update({
       embeds: [buildNominationPanelEmbed(session)],
-      components: buildNominationPanelComponents(sessionId, session, interaction.guild)
+      components
     }).catch(() => {});
   }
 
   if (interaction.isUserSelectMenu() && interaction.customId.startsWith("nom_search:")) {
     session.selectedUserId = interaction.values[0] || null;
+    const components = await buildNominationPanelComponents(sessionId, session, interaction.guild);
     return interaction.update({
       embeds: [buildNominationPanelEmbed(session)],
-      components: buildNominationPanelComponents(sessionId, session, interaction.guild)
+      components
     }).catch(() => {});
   }
 
@@ -787,9 +815,10 @@ client.on("interactionCreate", async (interaction) => {
       }).catch(() => {});
     }
     session.stagedUserId = session.selectedUserId;
+    const components = await buildNominationPanelComponents(sessionId, session, interaction.guild);
     return interaction.update({
       embeds: [buildNominationPanelEmbed(session)],
-      components: buildNominationPanelComponents(sessionId, session, interaction.guild)
+      components
     }).catch(() => {});
   }
 
